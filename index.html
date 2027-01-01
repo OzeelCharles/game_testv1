@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>RASPOUTITSA — Guerre de tranchées</title>
+<meta name="claude:search" content="Raspoutitsa est un jeu de tir FPS militaire en 3D jouable dans le navigateur, façon Battlefield : guerre de tranchées à 10 contre 10 avec des bots, terrain déformable, bâtiments destructibles, sacs de sable à construire, chars, drones FPV et douze armes. Ambiance sombre, boueuse et cinématographique.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a1208'/%3E%3Cpath d='M8 2v12M2 8h12' stroke='%23e8a33d' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud" hidden>
+  <div id="top"><div class="tk t0"><b id="tk0">250</b><span>GARDE</span></div><div id="bars"><div class="bar"><i id="b0"></i></div><div id="flags"></div><div class="bar r"><i id="b1"></i></div></div><div class="tk t1"><b id="tk1">250</b><span>LÉGION</span></div></div>
+  <div id="compass"><div id="cstrip"></div></div>
+  <div id="cap" hidden><span id="capT"></span><div class="meter"><i id="capB"></i></div></div>
+  <div id="feed"></div><div id="marks"></div><div id="dirs"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="hm"></div>
+  <div id="scope" hidden><i class="h"></i><i class="v"></i><i class="p"></i></div><div id="vsight" hidden><i></i><span id="vrng"></span></div>
+  <div id="score"></div><div id="note"><b></b><span></span></div>
+  <div id="prompt" hidden><kbd></kbd><span></span><em></em><div class="meter"><i></i></div></div>
+  <div id="map"><canvas width="220" height="220"></canvas></div>
+  <div id="stat"><div class="hp"><i id="hpB"></i></div><span id="hpT">100</span><em id="stT"></em></div>
+  <div id="ammo"><div id="wn"></div><div><b id="am">30</b><span id="rs">180</span></div><div id="gad"></div></div>
+  <div id="build" hidden></div>
+  <div id="veh" hidden><div id="vn"></div><div class="meter"><i id="vhp"></i></div><div id="vi"></div><div id="vk"></div></div>
+  <div id="fpv" hidden><span>FPV · <b id="fb"></b></span><span id="fs"></span><i></i><em id="fk"></em></div>
+  <div id="fps"></div>
+</div>
+<div id="board" hidden></div>
+<div id="photo" hidden></div>
+<div id="death" hidden><small>ÉLIMINÉ PAR</small><b></b><span></span></div>
+<main id="menu" class="screen" hidden>
+  <header><h1>RASPOUTITSA</h1><p>La boue ne choisit pas de camp.</p></header>
+  <nav><button id="play" class="big">Partir au front</button><button data-tab="how">Commandes</button><button data-tab="set">Réglages</button><button id="fs1">Plein écran</button></nav>
+  <aside id="gpu" hidden></aside>
+  <section id="how" class="tab" hidden></section>
+  <section id="set" class="tab" hidden></section>
+  <footer>Conquête · 10 contre 10 · Factions fictives · Casque audio conseillé</footer>
+</main>
+<div id="deploy" class="screen" hidden>
+  <div class="col"><h2>Classe</h2><div id="cls"></div><h2>Arme principale</h2><div id="prim"></div><h2>Arme de poing</h2><div id="side"></div></div>
+  <div class="col mapc"><h2>Point de déploiement</h2><div id="dmap"><canvas width="720" height="556"></canvas></div><button id="go" class="big">Déployer</button></div>
+</div>
+<div id="pause" class="screen" hidden><h2>Pause</h2><button id="resume" class="big">Reprendre</button><button data-tab="how">Commandes</button><button data-tab="set">Réglages</button><button id="redeploy">Se redéployer</button><button id="quit">Quitter la bataille</button><div id="ptab"></div></div>
+<div id="end" class="screen" hidden><h1></h1><p></p><div id="eb"></div><div class="row"><button id="again" class="big">Nouvelle bataille</button><button id="fresh">Retour au menu</button></div><p>La carte est remise à neuf à chaque nouvelle bataille.</p></div>
+<div id="load"><h1>RASPOUTITSA</h1><div class="meter"><i></i></div><p>Chargement…</p></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

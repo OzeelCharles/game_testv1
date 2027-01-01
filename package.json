@@ -1,0 +1,9 @@
+{
+  "name": "raspoutitsa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "FPS de guerre de tranchées dans le navigateur (Three.js, WebGL2)",
+  "scripts": { "start": "node server.mjs", "test": "node tests/smoke.mjs" },
+  "devDependencies": { "playwright-core": "1.66.1" }
+}

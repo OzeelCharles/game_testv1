@@ -10,9 +10,11 @@ export const G = {
 
 // ---------- Réglages persistants ----------
 // auto : l'utilisateur n'a pas choisi de qualité, le jeu décide selon la carte graphique
-export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true, size: 10, duration: 20, reserve: 1, weather: 'couvert', team: 0 };
+export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true, size: 10, duration: 20, reserve: 1, weather: 'couvert', team: 0, mode: 'conquete', role: 'attaque', prep: 60, keys: {} };
 try { const q = JSON.parse(localStorage.getItem('rasp.settings') || '{}'); Object.assign(settings, 'quality' in q ? { auto: false } : null, q); } catch { /* stockage indisponible */ }
 if (settings.team !== 1) settings.team = 0;
+if (!settings.keys || typeof settings.keys !== 'object') settings.keys = {};
+if (![30, 60, 90, 120].includes(settings.prep)) settings.prep = 60;
 if (![10, 16, 24, 32].includes(settings.size)) settings.size = 10;
 
 /** Grand format : front élargi et deux secteurs de plus au-delà de 16 contre 16. */
@@ -67,13 +69,28 @@ const AZ = { KeyQ: 'A', KeyW: 'Z', KeyA: 'Q', KeyZ: 'W', Semicolon: 'M', KeyM: '
 let layout = null;
 const isFr = (navigator.language || 'fr').toLowerCase().startsWith('fr');
 navigator.keyboard?.getLayoutMap?.().then(m => { layout = m; dispatchEvent(new Event('layoutready')); }).catch(() => {});
-export function keyLabel(code) {
-  const named = { Space: 'Espace', ShiftLeft: 'Maj', Tab: 'Tab', Escape: 'Échap', Mouse0: 'Clic G', Mouse2: 'Clic D', Wheel: 'Molette' };
+const nomTouche = code => {
+  const named = { Space: 'Espace', ShiftLeft: 'Maj', ShiftRight: 'Maj D', ControlLeft: 'Ctrl', ControlRight: 'Ctrl D', AltLeft: 'Alt', AltRight: 'Alt Gr', CapsLock: 'Verr. maj', Enter: 'Entrée', Backspace: 'Retour', Tab: 'Tab', Escape: 'Échap', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Mouse0: 'Clic G', Mouse1: 'Clic M', Mouse2: 'Clic D', Mouse3: 'Souris 4', Mouse4: 'Souris 5', Wheel: 'Molette' };
   if (named[code]) return named[code];
-  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Digit')) return code.slice(5); if (code.startsWith('Numpad')) return 'Pavé ' + code.slice(6);
   const l = layout?.get(code); if (l) return l.toUpperCase();
   if (isFr && AZ[code]) return AZ[code];
   return code.replace('Key', '');
+};
+/** Nom affiché de la touche qui commande une action ; l'action porte le nom de sa touche d'origine. */
+export const keyLabel = action => nomTouche(settings.keys[action] || action);
+/** Actions modifiables. */
+export const ACTIONS = [['KeyW', 'Avancer'], ['KeyS', 'Reculer'], ['KeyA', 'Aller à gauche'], ['KeyD', 'Aller à droite'], ['ShiftLeft', 'Courir · retenir son souffle · accélérer (drone)'], ['Space', 'Sauter, escalader · mitrailleuse du blindé'], ['KeyC', "S'accroupir"], ['KeyX', 'Se coucher'], ['Mouse0', 'Tirer'], ['Mouse2', 'Viser'], ['KeyR', "Recharger · pivoter l'ouvrage"], ['Digit1', 'Arme principale'], ['Digit2', 'Arme de poing'], ['Digit3', 'Gadget 1'], ['Digit4', 'Gadget 2'], ['Digit5', 'Gadget 3'], ['KeyG', 'Grenade'], ['KeyV', 'Fumigène'], ['KeyH', 'Se soigner'], ['KeyB', 'Marteau : construire, reconstruire'], ['KeyT', 'Pelle : creuser, remblayer'], ['KeyF', 'Véhicule, mitrailleuse fixe, mortier'], ['KeyE', 'Maintenir : réanimer, réparer'], ['Tab', 'Tableau des scores'], ['KeyP', 'Mode photo']];
+let inverse = null;
+/** Touche physique vers action ; null si la touche n'a plus de rôle. */
+export function actionOf(code) {
+  if (!inverse) { inverse = new Map(); for (const [a] of ACTIONS) if (settings.keys[a]) inverse.set(a, null); for (const [a] of ACTIONS) inverse.set(settings.keys[a] || a, a); }
+  return inverse.has(code) ? inverse.get(code) : code;
+}
+/** Attribue une touche à une action ; si elle servait ailleurs, les deux actions échangent. null : tout rétablir. */
+export function bindKey(action, code) {
+  if (!action) settings.keys = {}; else { const K = settings.keys, was = K[action] || action, other = ACTIONS.find(([a]) => a !== action && (K[a] || a) === code)?.[0]; const put = (a, c) => { if (c === a) delete K[a]; else K[a] = c; }; put(action, code); if (other) put(other, was); }
+  inverse = null; saveSettings(); dispatchEvent(new Event('layoutready'));
 }
 
 export function saveSettings() { try { localStorage.setItem('rasp.settings', JSON.stringify(settings)); } catch { /* idem */ } }

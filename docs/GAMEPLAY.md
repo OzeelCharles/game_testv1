@@ -88,3 +88,30 @@ Haute, 1920x1080, RTX 5060 Laptop : 135 à 144 i/s en 10 contre 10 (combat et lu
 ## Reste à juger en jouant
 
 Recul des armes, Mosin mortel au torse, réparation des blindés (les bots ne réparent pas), 32 contre 32 complet de 20 min.
+
+# Troisième lot : tranchées, forêts, attaque / défense, touches
+
+- Tranchées : parois continues calées sur le bord réel, angles fermés, caillebotis, banquettes de tir ; le relief affiché est collé aux parois.
+- Ouvrages et décors posés suivant la pente. Contrôle automatique : aucun des 266 ouvrages (10 contre 10) ni des 506 (32 contre 32) ne flotte.
+- Creusement limité à environ 1,9 m, cratères à 2,7 m. Plus bas, la pelle sonne sur la roche.
+- Bois jouables en paires symétriques et lisières épaisses autour de la carte.
+- Attaque / défense (`src/assaut.js`) : l'attaque attend dans sa base pendant la préparation ; la défense construit 2,2 fois plus vite. Un secteur ne se prend qu'avec trois hommes d'avance. Sur la grande carte, deux des trois points du centre suffisent.
+- Touches : `settings.keys` associe une action (nom de sa touche d'origine) à une touche ; `actionOf` fait l'inverse.
+- Fiches de munitions : chiffres calculés à partir de `W`, pas recopiés.
+
+## Équilibre du mode Attaque / défense
+
+Bots contre bots, derniers réglages. 10 contre 10, 10 min : 3 victoires de l'attaque, 5 de la défense. 32 contre 32, 12 min : 2 victoires de l'attaque sur 2 ; avec un peu plus de renforts, 1 partout. Échantillon petit, à confirmer en jouant.
+
+## Performances de ce lot (Haute, 1920x1080, 144 Hz, RTX 5060 Laptop)
+
+| Scène | 10 contre 10 | 32 contre 32 | images > 16,7 ms en 32 contre 32 |
+|---|---|---|---|
+| Tranchée | 144 | 143 | 0 % |
+| Village | 137 | 115 | 1,1 % |
+| Combat | 143 | 128 | 1,4 % |
+| Bombardement | 140 | 131 | 0,4 % |
+| Lunette | 127 | 107 | 0,4 % |
+| Char | 144 | 126 | 0,2 % |
+
+Tests : `node tests/smoke.mjs` prend environ 95 s. Ne pas le couper avec un délai plus court : Chrome est alors tué et le test affiche à tort « onglet planté ».

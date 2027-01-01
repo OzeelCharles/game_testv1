@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { A } from './assets.js';
-import { W, buildGunFar, CLASSES, GADGET } from './weapons.js';
-import { caster, shadowProxy, proxies } from './mesh.js';
+import { W, gunFar, CLASSES, GADGET } from './weapons.js';
+import { Crowd, skinShader } from './crowd.js';
 import { G, V, TEAM, clamp, lerp, rand, sat, damp, hyp, smooth, wrapPi, pick, PLAY_X, PLAY_Z, settings } from './core.js';
 
 const JN = ['P', 'C', 'N', 'D', 'shL', 'shR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'knL', 'knR', 'anL', 'anR', 'toL', 'toR'];
@@ -55,7 +55,7 @@ function bodyMat(team) {
   // aB : 0 = tissu camouflé, 1 = couleur par sommet, 2 = atlas (gilet, bottes, visage), 3 = casque. Brassards et bande de casque : seul repère de camp
   const band = new THREE.Color(TEAM[team].hex).lerp(new THREE.Color(0x4a463e), 0.3);
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { sDiff: { value: A.tex.soldat_diff }, sNor: { value: A.tex.soldat_nor }, band: { value: band } });
+    skinShader(s); Object.assign(s.uniforms, { sDiff: { value: A.tex.soldat_diff }, sNor: { value: A.tex.soldat_nor }, band: { value: band } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aB; varying float vB; varying vec3 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=aB; vR=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB; varying vec3 vR; uniform sampler2D sDiff,sNor; uniform vec3 band;').replace('#include <map_fragment>', `vec3 cm=texture2D(map,vMapUv).rgb; cm=mix(vec3(dot(cm,vec3(.34))),cm,.78)*.95; vec3 at=texture2D(sDiff,vMapUv).rgb*1.5; diffuseColor.rgb*=vB<.5?cm:vB<1.5?vec3(1.):at;
       float bd=vB<.5?step(.15,abs(vR.x))*step(1.245,vR.y)*step(vR.y,1.325):vB>2.5?step(1.688,vR.y)*step(vR.y,1.712):0.; diffuseColor.rgb=mix(diffuseColor.rgb,band*(.55+.9*cm.g*2.),bd);
@@ -63,17 +63,17 @@ function bodyMat(team) {
   }; m.customProgramCacheKey = () => 'soldat'; return m;
 }
 
+/** Matrice de l'os i, pose de repos retirée. */
+const bone = (b, i, out) => boneMatrix(out, b.J, BONES[i], i, b.right).multiply(INV[i]);
+
 export class Body {
   constructor(team, scene) {
-    this.scene = scene; this.J = {}; for (const k of JN) this.J[k] = V(...REST[k]); this.J.chest = V(); this.J.hr = V(1, 0, 0);
-    this.bones = BONES.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; }); this.mesh = new THREE.SkinnedMesh(bodyGeometry(team), bodyMat(team)); this.mesh.bind(new THREE.Skeleton(this.bones, INV), new THREE.Matrix4()); caster(this.mesh); this.full = this.mesh.geometry; this.low = bodyGeometry(team, true); shadowProxy(this.mesh, this.low); this.mesh.receiveShadow = true; this.mesh.matrixAutoUpdate = false; this.mesh.boundingSphere = new THREE.Sphere(V(), 1.5); scene.add(this.mesh); this.gun = null; this.gunId = null; this.right = V(1, 0, 0);
+    this.scene = scene; this.team = team; this.dead = false; this.J = {}; for (const k of JN) this.J[k] = V(...REST[k]); this.J.chest = V(); this.J.hr = V(1, 0, 0);
+    this.mesh = { visible: true }; this.gun = null; this.gunId = null; this.right = V(1, 0, 0); if (!Crowd.groups) Crowd.init(scene, bodyGeometry, bodyMat, id => gunFar(id).parts, bone); Crowd.bodies.add(this); // dessin groupé : crowd.js
   }
-  setGun(id) { if (this.gunId === id) return; if (this.gun) this.scene.remove(this.gun); this.gunId = id; this.gun = id ? buildGunFar(id) : null; this.near = true; if (this.gun) { this.gun.visible = this.mesh.visible; this.scene.add(this.gun); } }
-  apply() { for (let i = 0; i < BONES.length; i++) boneMatrix(this.bones[i].matrixWorld, this.J, BONES[i], i, this.right); this.mesh.boundingSphere.center.copy(this.J.C); }
-  /** Détails superflus de loin : corps allégé au-delà de 14 m (à champ normal), ombre de l'arme au-delà de 25 m, arme d'un mort au-delà de 60 m. */
-  detail(cam, alive) { const k = cam.fov / 78, d = this.J.C.distanceToSquared(cam.position) * k * k; this.mesh.geometry = d < 200 ? this.full : this.low; if (!this.gun) return; const n = alive && d < 625; if (n !== this.near) { this.near = n; for (const m of this.gun.meshes) m.castShadow = n; } if (!alive) this.gun.visible = d < 3600; }
+  setGun(id) { if (this.gunId === id) return; this.gunId = id; this.gun = id ? new THREE.Object3D() : null; if (this.gun) { this.gun.userData = gunFar(id).info; this.gun.visible = this.mesh.visible; } }
   show(v) { this.mesh.visible = v; if (this.gun) this.gun.visible = v; }
-  dispose() { proxies.splice(proxies.indexOf(this.mesh), 1); this.scene.remove(this.mesh); if (this.gun) this.scene.remove(this.gun); this.mesh.skeleton.dispose(); }
+  dispose() { Crowd.bodies.delete(this); }
 }
 
 /** IK à deux segments : place l'articulation m entre a et c. */
@@ -192,9 +192,9 @@ export class Soldier {
   }
   /** Conducteur ou servant assis : corps masqué. */
   update(dt) {
-    if (!this.alive) { this.deadT += dt; if (this.rag && this.rag.t < 5) { this.ragdoll(dt); this.body?.apply(); } this.body?.detail(this.R.camera, false); return; }
+    if (!this.alive) { this.deadT += dt; if (this.rag && this.rag.t < 5) { this.ragdoll(dt); } if (this.body) this.body.dead = true; return; }
     if (this.vehicle?.board?.s === this) { this.vehicle.climb(dt); return; }
-    if (this.vehicle) { this.pos.copy(this.vehicle.pos); this.eye.copy(this.vehicle.pos).setY(this.vehicle.pos.y + 2.2); this.J.chest.copy(this.eye); return; } this.tickWeapon(dt); this.move(dt); if (!this.alive) return; if (G.time - this.lastHit > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + 9 * dt); this.pose(dt); this.body.apply(); this.body.detail(this.R.camera, true);
+    if (this.vehicle) { this.pos.copy(this.vehicle.pos); this.eye.copy(this.vehicle.pos).setY(this.vehicle.pos.y + 2.2); this.J.chest.copy(this.eye); return; } this.tickWeapon(dt); this.move(dt); if (!this.alive) return; if (G.time - this.lastHit > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + 9 * dt); this.pose(dt); this.body.dead = false;
   }
   hitTest(o, d, max) {
     const J = this.J, c = J.C, t0 = (c.x - o.x) * d.x + (c.y - o.y) * d.y + (c.z - o.z) * d.z, tc = clamp(t0, 0, max), ex = o.x + d.x * tc - c.x, ey = o.y + d.y * tc - c.y, ez = o.z + d.z * tc - c.z; if (ex * ex + ey * ey + ez * ez > 1.7) return null; let best = null;

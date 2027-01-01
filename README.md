@@ -10,6 +10,10 @@ Maintenez E près d'un camarade à terre pour le relever. Vous pouvez aussi êtr
 
 Menu « Bataille » : effectifs (au-delà de 16 contre 16, la carte s'agrandit et passe à cinq secteurs), durée, renforts, météo, difficulté. Le camp se choisit sur l'écran de déploiement.
 
+Mode « Attaque / défense » (menu « Bataille ») : trois secteurs à prendre dans l'ordre. La défense a 30 s à 2 min pour creuser et construire, puis doit tenir jusqu'à la fin du temps ou des renforts adverses.
+
+Toutes les touches se changent dans « Commandes et touches ». L'onglet « Munitions » donne le calibre et l'effet de chaque arme.
+
 Mode photo : touche P (caméra libre, pause/ralenti, enregistrement d'image).
 
 ## Code
@@ -17,6 +21,8 @@ Mode photo : touche P (caméra libre, pause/ralenti, enregistrement d'image).
 | Fichier | Rôle |
 | --- | --- |
 | `src/main.js` | Chargement, règles (Conquête), boucle, caméra du menu |
+| `src/assaut.js` | Mode Attaque / défense : secteurs, préparation, renforts |
+| `src/crowd.js` | Dessin groupé de tous les soldats et de leurs armes |
 | `src/render.js` | Pipeline HDR, qualité, résolution dynamique |
 | `src/terrain.js` | Champ de hauteur creusable (0,5 m) |
 | `src/world.js` | Obstacles, tranchées, bâtiments, fortifications, végétation |

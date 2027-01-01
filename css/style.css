@@ -55,3 +55,9 @@ h1{font-size:clamp(46px,9.5vw,136px);line-height:.88;font-weight:700;letter-spac
 body.clean #hud,body.clean #death{display:none}
 @media(max-width:900px){#deploy{grid-template-columns:1fr}.tab{width:86vw;right:7vw}#bars{grid-template-columns:70px auto 70px}#compass{width:240px}}
 @media(prefers-reduced-motion:reduce){.fl.hot{animation:none}}
+/* Mode Assaut, touches, munitions */
+#obj{position:absolute;top:118px;left:50%;transform:translateX(-50%);font-size:18px;font-weight:600;white-space:nowrap;color:#ffd79a}#obj:empty{display:none}.fl.lock{opacity:.38}
+#cal{font-size:14px;color:#cfc6b4}
+.aide{font-size:15px;color:#cfc6b4;margin:0 0 12px}.keys .kb{min-height:0;min-width:74px;padding:5px 10px;font:600 15px var(--f);text-align:center;background:var(--ink);color:#17130e}.keys .kb:hover,.keys .kb.on{background:var(--a)}#keyreset{margin-top:14px;font-size:15px}
+.fiches{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px 22px}.fiches article{border-top:2px solid #e8dcc040;padding-top:8px}.fiches h3,#fiche h3{margin:0;font-size:18px}.cal{display:block;color:var(--a);font-size:15px}.fiches p,#fiche p{margin:4px 0 6px;font-size:15px;line-height:1.35;color:#d8cfbd}.fiches dl,#fiche dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-size:14px}dt{color:#b3a993}dd{margin:0}#fiche .gd{margin:6px 0 0}
+#deploy{grid-template-columns:minmax(280px,380px) minmax(0,1fr) 290px}#deploy h2:first-child{margin-top:0}@media(max-width:1250px){#deploy{grid-template-columns:minmax(280px,380px) minmax(0,1fr)}}@media(max-width:900px){#deploy{grid-template-columns:1fr}}

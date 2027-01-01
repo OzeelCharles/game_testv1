@@ -3,6 +3,7 @@ import { G, V, BIG, WORLD, HALF, PLAY_X, PLAY_Z, clamp, lerp, rand, pick, wrapPi
 import { W } from './weapons.js';
 import { FORTS, roadZ } from './world.js';
 import { Drone, MG_AMMO, spoil } from './player.js';
+import { Assaut } from './assaut.js';
 
 const N = WORLD;
 export class Nav {
@@ -52,7 +53,7 @@ export class Nav {
 /** Ordre du camp : un secteur à prendre pendant 45 à 75 s ; la moitié de la section s'y concentre. Deux groupes sur la grande carte. */
 function order(team, sq = 0) {
   const O = (G.orders ||= []), own = team; team += sq * 2; let o = O[team]; if (o && G.time < o.t && o.f.owner !== own) return o.f;
-  const L = G.flags.filter(f => f.owner !== own); if (!L.length) { O[team] = null; return null; }
+  const L = G.flags.filter(f => f.owner !== own && !f.lock); if (!L.length) { O[team] = null; return null; }
   const w = L.map(f => (f.owner < 0 ? 1.5 : 1) * (o?.f === f ? 0.45 : 1) * (sq && O[own]?.f === f ? 0.2 : 1)); let k = Math.random() * w.reduce((a, b) => a + b, 0), i = 0; while (i < L.length - 1 && (k -= w[i]) > 0) i++; O[team] = { f: L[i], t: G.time + rand(45, 75) }; return L[i];
 }
 
@@ -63,8 +64,8 @@ export class Bot {
 
   /** Choix d'objectif : drapeau à prendre ou à défendre, véhicule libre, reconstruction. */
   choose() {
-    if (this.job?.f) this.leave(); const s = this.s, me = s.pos, fl = G.flags, od = (this.od = order(s.team, BIG ? s.id & 1 : 0)); let best = null, bs = -1e9; for (const f of fl) { const own = f.owner === s.team, d = hyp(f.x - me.x, f.z - me.z); let mates = 0; for (const o of G.soldiers) if (o !== s && o.team === s.team && o.alive && o.bot?.goal === f) mates++; let v = -d * 0.14 - mates * (f === od ? 3.5 : 9) + rand(14); if (own) v += f.contest ? (d < 55 ? 26 : 8) : -16; else v += 10 + (f === od ? 20 : 0); if (v > bs) { bs = v; best = f; } } this.goal = best; const a = rand(6.28), r = rand(1, 8.5); this.gx = best.x + Math.cos(a) * r; this.gz = best.z + Math.sin(a) * r; if (s.W?.scope && Math.random() < 0.6) this.gx -= (s.team ? -1 : 1) * rand(12, 24); this.goalT = G.time + rand(22, 40); this.path = null; this.hold = 0; this.job = null;
-    if (s.vehicle) return; for (const v of G.vehicles) if (v.alive && !v.driver && v.team === s.team && !v.claim?.s?.alive && v.pos.distanceTo(me) < 26 && Math.random() < 0.8 && !(G.player?.s?.alive && G.player.s.team === s.team && G.player.s.pos.distanceTo(v.pos) < 14)) { this.job = { k: 'veh', v }; v.claim = this; this.gx = v.pos.x; this.gz = v.pos.z; return; }
+    if (this.job?.f) this.leave(); const s = this.s, me = s.pos, fl = Assaut.actifs(), A = G.as, def = !!A && s.team !== A.att, od = (this.od = order(s.team, BIG ? s.id & 1 : 0)); let best = null, bs = -1e9; for (const f of fl) { const own = f.owner === s.team, d = hyp(f.x - me.x, f.z - me.z); let mates = 0; for (const o of G.soldiers) if (o !== s && o.team === s.team && o.alive && o.bot?.goal === f) mates++; let v = -d * 0.14 - mates * (f === od ? 3.5 : 9) + rand(14); if (own) v += f.contest ? (d < 55 ? 26 : 8) : -16; else v += 10 + (f === od ? 20 : 0); if (v > bs) { bs = v; best = f; } } this.goal = best; const a = rand(6.28), r = rand(1, def ? 13 : 8.5); this.gx = best.x + Math.cos(a) * r; this.gz = best.z + Math.sin(a) * r; if (s.W?.scope && Math.random() < 0.6) this.gx -= (s.team ? -1 : 1) * rand(12, 24); this.goalT = G.time + rand(22, 40); this.path = null; this.hold = 0; this.job = null;
+    if (s.vehicle) return; if (def && A.prep > 0) { this.goalT = G.time + rand(5, 9); if (Math.random() < 0.85 && this.fortify()) return; } for (const v of G.vehicles) if (v.alive && !v.driver && v.team === s.team && !v.claim?.s?.alive && v.pos.distanceTo(me) < 26 && Math.random() < 0.8 && !(G.player?.s?.alive && G.player.s.team === s.team && G.player.s.pos.distanceTo(v.pos) < 14)) { this.job = { k: 'veh', v }; v.claim = this; this.gx = v.pos.x; this.gz = v.pos.z; return; }
     const sup = s.cls === 'soutien' || s.cls === 'genie'; if (Math.random() < (sup ? 0.75 : 0.25)) { let bd = 30, g = null; for (const q of G.world.ghosts) { if (q.busy && q.busy.s.alive || q.x * (s.team ? -1 : 1) > 6) continue; const d = hyp(q.x - me.x, q.z - me.z); if (d < bd) { bd = d; g = q; } } if (g && Math.random() < (sup ? 0.6 : 1)) { this.job = { k: 'build', g }; g.busy = this; this.gx = g.x; this.gz = g.z; return; } }
     this.role();
   }
@@ -82,10 +83,10 @@ export class Bot {
   }
   /** Choisit un secteur tenu ou disputé, et y prévoit deux à quatre ouvrages face à l'ennemi. */
   fortify() {
-    const s = this.s, me = s.pos, L = G.flags.filter(f => f.owner === s.team || f.contest || f === this.goal && f.owner < 0).sort((a, b) => hyp(a.x - me.x, a.z - me.z) - hyp(b.x - me.x, b.z - me.z)); const n = (s.cls === 'soutien' ? 3 : 1) + ((Math.random() * 3) | 0); return L.slice(0, 3).some(f => this.nextFort(f, n)); // secteur déjà garni : on passe au suivant
+    const s = this.s, me = s.pos, L = Assaut.actifs().filter(f => f.owner === s.team || f.contest || f === this.goal && f.owner < 0).sort((a, b) => hyp(a.x - me.x, a.z - me.z) - hyp(b.x - me.x, b.z - me.z)); const n = (s.cls === 'soutien' ? 3 : 1) + ((Math.random() * 3) | 0); return L.slice(0, 3).some(f => this.nextFort(f, n)); // secteur déjà garni : on passe au suivant
   }
   nextFort(f, n, near) {
-    const s = this.s, w = G.world, ex = s.team ? -1 : 1, N = G.nav, mine = w.forts.filter(q => q.bot); if (mine.length > (BIG ? 90 : 50) || mine.filter(q => hyp(q.x - f.x, q.z - f.z) < 17).length >= 13) return false;
+    const s = this.s, w = G.world, ex = s.team ? -1 : 1, N = G.nav, mine = w.forts.filter(q => q.bot); if (mine.length > (BIG ? 90 : 50) || mine.filter(q => hyp(q.x - f.x, q.z - f.z) < 17).length >= (G.as ? 20 : 13)) return false;
     const has = (t, r) => w.forts.some(q => q.type === t && hyp(q.x - f.x, q.z - f.z) < r);
     for (let i = 0; i < 16; i++) {
       let type, back = 0; const k = Math.random(); if (near && i < 6) type = near.type; else if (!has('mg', 19) && k < 0.3) type = 'mg'; else if (!has('supply', 15) && k < 0.42) { type = 'supply'; back = 1; } else if (!has('mortar', 36) && k < 0.55) { type = 'mortar'; back = 2; } else type = pick(['bags', 'bags', 'parapet', 'parapet', 'parapet', 'slit', 'wire']);
@@ -146,13 +147,13 @@ export class Bot {
   }
 
   update(dt) {
-    const s = this.s, T0 = this.tgt; if (!s.alive) return; s.healing = false; if (s.supplies < 10) s.supplies = Math.min(10, s.supplies + dt / (s.cls === 'soutien' ? 4 : 6)); this.supp = Math.max(0, this.supp - dt * 0.38); this.duck -= dt; this.think -= dt; if (this.think < 0) { this.think = rand(0.16, 0.3); this.scan(); if (!s.vehicle && (!this.job || ['dig', 'fort', 'hunt', 'build', 'mg', 'mortar'].includes(this.job.k)) && !(T0 && this.vis) && this.supp < 0.6) this.aid(); if (s.cls === 'eclaireur' && s.g?.drone > 0 && G.droneT < 0 && G.time > (this.drT || 0) && !s.vehicle && !this.job && this.supp < 0.35 && !(T0 && this.vis && T0.pos.distanceTo(s.pos) < 32)) this.launch(); } if (this.tgt && !this.tgt.alive) { this.tgt = null; this.vis = false; } if (!this.goal || G.time > this.goalT || (this.job?.k === 'veh' && (!this.job.v.alive || this.job.v.driver))) this.choose(); if (s.vehicle) { this.drive(dt); return; }
+    const s = this.s, T0 = this.tgt; if (!s.alive) return; s.healing = false; if (s.supplies < 10) s.supplies = Math.min(10, s.supplies + dt * Assaut.ardeur(s.team) / (s.cls === 'soutien' ? 4 : 6)); this.supp = Math.max(0, this.supp - dt * 0.38); this.duck -= dt; this.think -= dt; if (this.think < 0) { this.think = rand(0.16, 0.3); this.scan(); if (!s.vehicle && (!this.job || ['dig', 'fort', 'hunt', 'build', 'mg', 'mortar'].includes(this.job.k)) && !(T0 && this.vis) && this.supp < 0.6) this.aid(); if (s.cls === 'eclaireur' && s.g?.drone > 0 && G.droneT < 0 && G.time > (this.drT || 0) && !s.vehicle && !this.job && this.supp < 0.35 && !(T0 && this.vis && T0.pos.distanceTo(s.pos) < 32)) this.launch(); } if (this.tgt && !this.tgt.alive) { this.tgt = null; this.vis = false; } if (!this.goal || G.time > this.goalT || (this.job?.k === 'veh' && (!this.job.v.alive || this.job.v.driver))) this.choose(); if (s.vehicle) { this.drive(dt); return; }
     const me = s.pos, dg = hyp(this.gx - me.x, this.gz - me.z), T = this.tgt; let wx = 0, wz = 0, face = null, st = 0; s.building = false;
     if (this.job?.k === 'veh' && dg < 5.5) { if (this.job.v.enter(s)) { this.job = null; this.path = null; this.goalT = 0; return; } this.job = null; this.goalT = 0; }
     if (this.job?.k === 'build' && dg < 2.4) { const g = this.job.g; if (g.alive || (T && this.vis)) { this.job = null; g.busy = null; this.goalT = 0; } else { this.work(g.x, g.z, dt); if (G.world.rebuild(g, dt * (s.cls === 'soutien' ? 0.8 : 0.45), s.team)) { this.job = null; this.goalT = 0; s.score += 15; } return; } }
     if (this.job?.k === 'mg' || this.job?.k === 'mortar') { if (this.crew(dt)) return; }
     if (this.job?.k === 'drone') { if (this.job.D.alive && !(T && this.vis && T.pos.distanceTo(me) < 18) && this.supp < 0.8) { s.wish.set(0, 0, 0); s.sprint = s.aiming = false; s.stance = 1; s.pitch = damp(s.pitch, -0.35, 4, dt); return; } this.job = null; this.goalT = 0; }
-    if (this.job?.k === 'fort') { const j = this.job; if ((T && this.vis && T.pos.distanceTo(me) < (s.cls === 'soutien' ? 42 : 60)) || this.supp > 0.6) { this.job = null; this.goalT = G.time + 4; } else if (dg < 1.5) { this.work(j.x, j.z, dt); j.p += dt * (s.cls === 'soutien' ? 0.75 : 0.45) / FORTS[j.type].time; if (j.p >= 1) { if (G.world.canPlace(j.type, j.x, j.z, j.yaw)) { const q = G.world.addFort(j.type, j.x, j.z, j.yaw, { team: s.team, built: true }); q.bot = q.built = true; s.supplies -= FORTS[j.type].cost; s.score += 20; s.built++; G.builtN = (G.builtN || 0) + 1; } if (!(j.n > 0 && this.nextFort(j.flag, j.n, j.type === 'bags' || j.type === 'parapet' ? j : null))) { this.job = null; this.goalT = 0; } } return; } }
+    if (this.job?.k === 'fort') { const j = this.job; if ((T && this.vis && T.pos.distanceTo(me) < (s.cls === 'soutien' ? 42 : 60)) || this.supp > 0.6) { this.job = null; this.goalT = G.time + 4; } else if (dg < 1.5) { this.work(j.x, j.z, dt); j.p += dt * Assaut.ardeur(s.team) * (s.cls === 'soutien' ? 0.75 : 0.45) / FORTS[j.type].time; if (j.p >= 1) { if (G.world.canPlace(j.type, j.x, j.z, j.yaw)) { const q = G.world.addFort(j.type, j.x, j.z, j.yaw, { team: s.team, built: true }); q.bot = q.built = true; s.supplies -= FORTS[j.type].cost; s.score += 20; s.built++; G.builtN = (G.builtN || 0) + 1; } if (!(j.n > 0 && this.nextFort(j.flag, j.n, j.type === 'bags' || j.type === 'parapet' ? j : null))) { this.job = null; this.goalT = 0; } } return; } }
     if (this.job?.k === 'hunt') { if (!this.job.v.alive || !this.job.v.driver) { this.job = null; this.goalT = 0; } else if (dg < 1.8) { this.known = this.job.v; this.knownP = this.job.v.pos.clone(); this.turnT = 2; this.job = null; this.hold = 3; this.goalT = G.time + 3.2; } }
     if (s.cls === 'genie' && s.g?.mine > 0 && !T && Math.abs(me.z - roadZ(me.x)) < 5 && Math.random() < dt * 0.2 && !G.world.mines.some(m => hyp(m.p.x - me.x, m.p.z - me.z) < 9) && G.world.mines.length < 16) { s.g.mine--; G.combat.placeMine(s, V(me.x, 0, roadZ(me.x) + rand(-1.2, 1.2))); G.audio.at('clack', me, 0.5); }
     if (this.job?.k === 'rez') { const o = this.job.o, d = hyp(o.J.P.x - me.x, o.J.P.z - me.z); if (!o.down || o.rezBy !== this || G.time > this.job.t && !this.job.n || (T && this.vis && T.pos.distanceTo(me) < 28)) { if (o.rezBy === this) o.rezBy = null; this.job = null; this.goalT = 0; } else if (d < 1.35) { this.job.n += dt; s.healing = true; s.wish.set(0, 0, 0); s.sprint = s.aiming = false; s.stance = 1; s.yaw = angDamp(s.yaw, Math.atan2(-(o.J.P.x - me.x), -(o.J.P.z - me.z)), 9, dt); if (this.job.n > (s.cls === 'assaut' ? 2 : 2.8)) { o.revive(s); this.job = null; this.goalT = 0; } return; } }
@@ -188,7 +189,7 @@ export class Bot {
   }
 
   /** Quelques pelletées face à l'ennemi : un trou et son parapet. */
-  startDig() { const s = this.s, f = this.goal, x = s.team ? -1 : 1, px = s.pos.x + x * 0.95, pz = s.pos.z; if (!(G.nav.c[G.nav.cell(px, pz)] > 0) || hyp(f.x - px, f.z - pz) < 2.6 || G.world.forts.some(q => hyp(q.x - px, q.z - pz) < 2.6)) return; this.job = { k: 'dig', n: 5, t: 0, x: px, z: pz, d: x }; s.body.setGun('shovel'); }
+  startDig() { const s = this.s, f = this.goal, x = s.team ? -1 : 1, px = s.pos.x + x * 0.95, pz = s.pos.z; if (!(G.nav.c[G.nav.cell(px, pz)] > 0) || !G.terrain.soft(px, pz) || G.terrain.height(px, pz) < G.terrain.orig[G.terrain.at(px, pz)] - 0.5 || hyp(f.x - px, f.z - pz) < 2.6 || G.world.forts.some(q => hyp(q.x - px, q.z - pz) < 2.6)) return; this.job = { k: 'dig', n: 5, t: 0, x: px, z: pz, d: x }; s.body.setGun('shovel'); }
   stopDig() { this.job = null; this.s.digK = 0; this.s.body.setGun(this.s.w.id); this.goalT = Math.max(this.goalT, G.time + 4); }
   dig(dt) {
     const s = this.s, j = this.job, was = j.t; s.wish.set(0, 0, 0); s.sprint = s.aiming = false; s.stance = 0; s.yaw = angDamp(s.yaw, Math.atan2(-j.d, 0), 7, dt); s.pitch = damp(s.pitch, -0.3, 6, dt); j.t += dt / 0.95; s.digK = j.t % 1;

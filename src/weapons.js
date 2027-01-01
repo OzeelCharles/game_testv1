@@ -20,6 +20,22 @@ export const W = {
   glock: { name: 'Glock 17', cls: 'Pistolet', dmg: 25, rpm: 430, mag: 17, res: 68, vel: 375, spread: [0.32, 1.25], rec: [0.9, 0.35], ads: 0.12, zoom: 1.15, reload: 1.5, snd: 'pistol', side: true, move: 1.05, range: 32 },
   rpg: { name: 'RPG-7', cls: 'Lance-roquettes', dmg: 430, rpm: 30, mag: 1, res: 3, vel: 92, spread: [0.25, 2.2], rec: [3.5, 1], ads: 0.42, zoom: 1.5, reload: 3.9, snd: 'rocket', rocket: true, move: 0.85, range: 150 },
 };
+/** Munitions : calibre, puis ce qu'elle fait vraiment en jeu (les chiffres sont calculés à partir de W, voir ammoInfo). */
+export const AMMO = {
+  ak74: ['7,62 × 39 mm', 'Balle intermédiaire lourde : frappe fort à moyenne distance, recul marqué.'], m4: ['5,56 × 45 mm', "Balle légère et très rapide : trajectoire tendue, mais elle perd vite de sa force au-delà de 40 m."], fal: ['7,62 × 51 mm', 'Balle de combat puissante : trois touches suffisent, et elle porte loin.'],
+  smg: ['9 × 19 mm Parabellum', 'Balle de pistolet, lente : redoutable dans une tranchée, faible au-delà de 20 m.'], shotgun: ['Calibre 12, chevrotine', 'Neuf plombs par cartouche qui s’écartent : mortel à bout portant, presque inutile après 20 m. Ne traverse pas le bois. Se recharge cartouche par cartouche.'],
+  rpk: ['7,62 × 39 mm', 'La balle de l’AKM dans un canon long : même force, plus de portée, chargeur de 60.'], pkm: ['7,62 × 54 mm R, en bande', 'Cartouche longue de mitrailleuse : cent coups sans recharger, pour clouer l’ennemi au sol.'],
+  svd: ['7,62 × 54 mm R, précision', 'Balle de précision : deux touches au torse, une à la tête. Visez un peu plus haut au-delà de 100 m.'], mosin: ['7,62 × 54 mm R, précision', 'Tir au verrou : une seule balle au torse suffit à bonne portée.'],
+  p38: ['9 × 19 mm Parabellum', 'Balle de pistolet : trois touches de près. Huit coups seulement.'], glock: ['9 × 19 mm Parabellum', 'Balle de pistolet : quatre touches de près, mais dix-sept coups et une cadence rapide.'],
+  rpg: ['PG-7, charge creuse', 'Roquette antichar : perce le flanc et l’arrière des blindés, bien moins leur face avant. Souffle mortel à 5 m. Elle retombe avec la distance.'],
+};
+/** Grenades, obus et gadgets. */
+export const ENGINS = [['Grenade à fragmentation', 'Explose 3,4 s après le lancer. Éclats jusqu’à 7 m ; un mur ou un bord de tranchée protège.'], ['Grenade fumigène', 'Un rideau opaque en moins de 2 s : les tireurs et les bots ne voient plus à travers.'], ['Mine antichar', 'Ne saute que sous un blindé ennemi : gros dégâts et chenille brisée. Un homme à pied ne la déclenche pas.'], ['Drone FPV', 'Charge creuse pilotée : blindé touché durement, souffle à 5,6 m. Peut être abattu en vol.'], ['Obus de mortier 82 mm', 'Tir courbe par-dessus les couverts, souffle à 7 m. Un toit l’arrête, et il faut le ciel libre au-dessus du tube.'], ['Canon de char 125 mm', 'Obus explosif : souffle large, abat les murs et perce les blindés.'], ['Canon de 30 mm', 'Petits obus explosifs en rafale : bon contre l’infanterie, les murs et les blindés légers.'], ['Caisse de munitions', 'Posée au sol, elle rend cartouches, grenades, matériaux et un peu de santé à moins de 3 m.']];
+/** Fiche chiffrée : touches pour tuer au torse, portée à pleine puissance, chargeur et réserve. */
+export function ammoInfo(id) {
+  const w = W[id], [cal, txt] = AMMO[id], n = d => Math.ceil(100 / d); if (w.rocket) return { cal, txt, L: [['Coups', `${w.mag} + ${w.res} en réserve`], ['Recharge', `${w.reload} s`]] };
+  const d = w.dmg * (w.pellets || 1), full = Math.round(w.range * 0.76); return { cal, txt, L: [['Pour tuer (torse)', w.pellets ? '1 cartouche de près' : `${n(d)} balle${n(d) > 1 ? 's' : ''} de près, ${n(d * 0.42)} de très loin`], ['Pleine force', `jusqu'à ${full} m`], ['Chargeur', `${w.mag} + ${w.res} en réserve`], ['Vitesse', `${w.vel} m/s`], ['Traverse', w.dmg > 24 && !w.pellets ? 'planches et barbelés (40 % de force en moins)' : 'rien'], ['Blindés', w.dmg > 30 && !w.pellets ? 'presque sans effet' : 'sans effet']] };
+}
 export const CLASSES = {
   assaut: { name: 'Assaut', prim: ['ak74', 'm4', 'fal'], g1: 'smoke', g2: 'med', desc: 'Fer de lance. Fumigènes et soins rapides.' },
   soutien: { name: 'Soutien', prim: ['rpk', 'pkm', 'shotgun'], g1: 'ammo', g2: 'med', g3: 'mortar', desc: 'Puissance de feu. Fortifie deux fois plus vite, ravitaille, porte un mortier.' },
@@ -110,7 +126,8 @@ function gunFarMat() {
       .replace('#include <normal_fragment_maps>', 'vec3 mapN=(texture2D(normalMap,vNormalMapUv).xyz*(1.-kd(1.)-kd(3.))+texture2D(tBu,vNormalMapUv).xyz*kd(1.)+texture2D(tWo,vNormalMapUv).xyz*kd(3.))*2.-1.; mapN.xy*=vK.z; normal=normalize(tbn*mapN);');
   }; m.customProgramCacheKey = () => 'arme'; return m;
 }
-export function buildGunFar(id) {
+/** Arme vue de loin : pièces [géométrie, matière] et repères de tenue. */
+export function gunFar(id) {
   if (id === 'shovel') far[id] ||= { parts: spade().map(({ geo, mat }) => [geo, mat]), info: { muzzle: [0.5, 0], grip2: [0, 0], sight: 0 } };
   if (!far[id]) {
     const src = buildGun(id), m = gunMats(), P = fuse(FILES[id] ? new THREE.Group().add(...modelParts(id, true).map(p => new THREE.Mesh(p.geo, p.mat))) : src), own = P.filter(p => !Object.values(m).includes(p.mat)); let parts;
@@ -120,7 +137,10 @@ export function buildGunFar(id) {
       parts = [[mergeGeometries(G2), gunFarMat()]];
     } far[id] = { parts, info: src.userData };
   }
-  const { parts, info } = far[id], L = parts.map(([g, m]) => caster(new THREE.Mesh(g, m))), o = L.length > 1 ? new THREE.Group().add(...L) : L[0]; o.userData = info; o.meshes = L; return o;
+  return far[id];
+}
+export function buildGunFar(id) {
+  const { parts, info } = gunFar(id), L = parts.map(([g, m]) => caster(new THREE.Mesh(g, m))), o = L.length > 1 ? new THREE.Group().add(...L) : L[0]; o.userData = info; o.meshes = L; return o;
 }
 
 // ---------- Outils ----------

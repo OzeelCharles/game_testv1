@@ -61,6 +61,23 @@ export class Terrain {
     return -1;
   }
 
+  /**
+   * Cale les sommets du maillage sur les parois (sd : distance signée au bord, négative dans la tranchée) : murs nets, sans dents de scie.
+   * Seul l'affichage est déplacé, de moins d'une demi-case ; les calculs de hauteur gardent la grille régulière.
+   */
+  snap(sd) {
+    const F = (this.off = new Float32Array(S * S * 2)), at = (u, v) => { const i = u | 0, j = v | 0, a = u - i, b = v - j, o = j * S + i; return (sd[o] * (1 - a) + sd[o + 1] * a) * (1 - b) + (sd[o + S] * (1 - a) + sd[o + S + 1] * a) * b; };
+    for (let j = 2; j < N - 2; j++) for (let i = 2; i < N - 2; i++) {
+      const o = j * S + i, d = sd[o]; if (d < -0.8 || d > 0.8) continue; let bord = false; for (const q of [1, -1, S, -S, S + 1, S - 1, 1 - S, -1 - S]) if (sd[o + q] < 0 !== d < 0) { bord = true; break; } if (!bord) continue;
+      const but = d < 0 ? -0.05 : 0.1, L = Math.min(0.62, Math.abs(but - d)) / CELL; let m = 1e9, bx = 0, bz = 0; for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, x = Math.cos(a) * L, z = Math.sin(a) * L, e = Math.abs(at(i + x, j + z) - but); if (e < m) { m = e; bx = x; bz = z; } } F[o * 2] = bx * CELL; F[o * 2 + 1] = bz * CELL;
+    }
+  }
+  /** Plus bas niveau atteignable : ni puits ni tranchée plus profonde qu'un homme debout. */
+  bed(px, pz, o, dp) { const l = this.orig[o]; return Math.min(l - 0.12, Math.max(l - dp, Terrain.base(px, pz) - dp - 0.2)); }
+  /** Reste-t-il de quoi creuser ici ? */
+  at(x, z) { return clamp(Math.round((z + HALF) / CELL), 0, N) * S + clamp(Math.round((x + HALF) / CELL), 0, N); }
+  soft(x, z) { const o = this.at(x, z); return this.h[o] > this.bed(x, z, o, 1.9) + 0.06; }
+
   /** Cratère : creuse un bol, projette un bourrelet, brûle le sol. */
   crater(x, z, r, depth, { scorch = 1, live = true } = {}) {
     if (live && (inBase(0, x, z, 4) || inBase(1, x, z, 4))) return; // sol des bases : compacté, il ne se creuse pas
@@ -68,7 +85,7 @@ export class Terrain {
     const reg = this.each(x - R, z - R, x + R, z + R, (px, pz, o) => {
       const d = hyp(px - x, pz - z) / r, n = 1 + vnoise(px * 1.7, pz * 1.7) * 0.22, q = d * n; let dh = 0;
       if (q < 1) dh = -depth * (1 - q * q); else if (q < 1.9) dh = depth * 0.24 * Math.sin((q - 1) / 0.9 * Math.PI) * (1.9 - q);
-      let nh = H[o] + dh; if (lim) nh = clamp(nh, lim[o] - 5, lim[o] + 2.5);
+      let nh = H[o] + dh; if (lim) { nh = Math.min(nh, lim[o] + 2.5); if (dh < 0 && nh < lim[o] - 0.1) nh = Math.min(H[o], Math.max(nh, this.bed(px, pz, o, 2.7))); }
       H[o] = nh; const m = o * 4;
       if (q < 1.9) {
         const k = sat(1.9 - q); mix[m] = Math.max(mix[m], 255 * scorch * sat(k * (0.75 + vnoise(px * 3, pz * 3) * 0.4)));
@@ -82,7 +99,7 @@ export class Terrain {
     const lim = this.orig;
     const reg = this.each(x - r, z - r, x + r, z + r, (px, pz, o) => {
       const q = hyp(px - x, pz - z) / r; if (q >= 1) return;
-      this.h[o] = clamp(this.h[o] + dh * Math.min(1, (1 - q) * 2.2), lim[o] - 3.2, lim[o] + 2.2); this.mix[o * 4 + 2] = 0;
+      let nh = Math.min(this.h[o] + dh * Math.min(1, (1 - q) * 2.2), lim[o] + 1.9); if (dh < 0 && nh < lim[o] - 0.1) nh = Math.min(this.h[o], Math.max(nh, this.bed(px, pz, o, 1.9))); this.h[o] = nh; this.mix[o * 4 + 2] = 0;
     });
     this.touch(reg, x, z, r + 0.5);
   }
@@ -128,7 +145,7 @@ export class Terrain {
     const index = new THREE.BufferAttribute(new Uint16Array(idx), 1); this.mat = this.material();
     for (let cj = 0; cj < NC; cj++) for (let ci = 0; ci < NC; ci++) {
       const g = new THREE.BufferGeometry(), pos = new Float32Array(W * W * 3), nor = new Float32Array(W * W * 3), mx = new Uint8Array(W * W * 4);
-      for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const v = (j * W + i) * 3; pos[v] = (ci * CH + i) * CELL - HALF; pos[v + 2] = (cj * CH + j) * CELL - HALF; }
+      for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const v = (j * W + i) * 3, o = ((cj * CH + j) * S + ci * CH + i) * 2, F = this.off; pos[v] = (ci * CH + i) * CELL - HALF + (F ? F[o] : 0); pos[v + 2] = (cj * CH + j) * CELL - HALF + (F ? F[o + 1] : 0); }
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aMix', new THREE.BufferAttribute(mx, 4, true)); g.setIndex(index);
       const mesh = new THREE.Mesh(g, this.mat); caster(mesh); mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; this.scene.add(mesh);
       const c = { ci, cj, pos, nor, mx, mesh, r: [ci * CH, cj * CH, (ci + 1) * CH, (cj + 1) * CH] }; this.chunks.push(c); this.fill(c);

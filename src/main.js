@@ -1,6 +1,6 @@
 // Point d'entrée : chargement, règles de la partie (Conquête), boucle principale.
 import * as THREE from 'three';
-import { G, V, TEAM, settings, saveSettings, clamp, lerp, damp, rand, pick, hyp, sat, BIG, PLAY_X, PLAY_Z, inBase } from './core.js';
+import { G, V, TEAM, settings, saveSettings, clamp, lerp, damp, rand, pick, hyp, sat, BIG, PLAY_X, PLAY_Z, inBase, keyLabel } from './core.js';
 import { loadAssets } from './assets.js';
 import { Renderer, Q } from './render.js';
 import { FX } from './fx.js';
@@ -9,7 +9,9 @@ import { Terrain } from './terrain.js';
 import { World, FORTS } from './world.js';
 import { Combat, CLASSES, buildGun, buildGunFar, makeTool, W } from './weapons.js';
 import { Batch, fuse, caster } from './mesh.js';
-import { bodyGeometry, Soldier } from './soldier.js';
+import { Body, Soldier } from './soldier.js';
+import { Crowd } from './crowd.js';
+import { Assaut } from './assaut.js';
 import { Vehicle, buildVehicle, VT } from './vehicle.js';
 import { slabGeo } from './bati.js';
 import { Nav, Bot } from './bot.js';
@@ -24,7 +26,7 @@ const NAMES = [
 const ROLES = ['assaut', 'soutien', 'genie', 'eclaireur', 'assaut', 'soutien', 'assaut', 'genie', 'eclaireur', 'soutien'];
 let R, started = false;
 /** Renforts : calés sur la durée choisie pour que la partie ne s'arrête pas trop tôt. 0 : seule l'horloge décide. */
-const reserve = () => (settings.reserve ? Math.round(25 * (settings.duration || 20) * (settings.size / 10) ** 0.34 * settings.reserve) : 999);
+const reserve = () => settings.mode === 'assaut' ? Assaut.reserve() : (settings.reserve ? Math.round(25 * (settings.duration || 20) * (settings.size / 10) ** 0.34 * settings.reserve) : 999);
 Object.assign(G, { maxTickets: reserve(), clock: 0, size: settings.size, sight: 1, tickets: [0, 0], corpses: [], emplacements: [], diff: settings.difficulty });
 
 // ---------- Secousses et mitrailleuses fixes ----------
@@ -34,7 +36,8 @@ G.onEmplacement = f => { const g = buildGunFar('pkm'); g.position.set(f.x + Math
 G.onEmplacementLost = f => { R.scene.remove(f.gun); const i = G.emplacements.indexOf(f); if (i >= 0) G.emplacements.splice(i, 1); };
 
 /** Durée ou renforts modifiés en cours de partie : les compteurs suivent dans la même proportion. */
-G.onRules = () => { const m = reserve(); G.tickets = G.tickets.map(t => t * m / G.maxTickets); G.maxTickets = m; };
+/** Mode, rôle ou préparation modifiés : pris en compte à la prochaine bataille. */
+G.onRules = () => { if (!!G.as !== (settings.mode === 'assaut')) return; const m = reserve(); G.tickets = G.tickets.map(t => t * m / G.maxTickets); G.maxTickets = m; };
 /** Secondes restantes, Infinity sans limite de temps. */
 G.left = () => (settings.duration ? Math.max(0, settings.duration * 60 - G.clock) : Infinity);
 // ---------- Évènements ----------
@@ -55,13 +58,13 @@ function makeFlags() {
 }
 function setFlags() { G.flags.forEach((f, i) => { f.owner = [0, -1, 1][i] ?? -1; f.cap = [1, 0, -1][i] ?? 0; }); }
 function updateFlags(dt) {
-  fu.value = G.time; for (const f of G.flags) {
+  fu.value = G.time; Assaut.update(dt); for (const f of G.flags) {
     f.n = [0, 0]; f.thr = [0, 0]; for (const s of G.soldiers) if (s.alive) { const q = hyp(s.pos.x - f.x, s.pos.z - f.z); if (q < f.r) f.n[s.team]++; if (q < 26) f.thr[s.team]++; } const d = f.n[0] - f.n[1], was = f.owner; f.contest = f.n[0] > 0 && f.n[1] > 0 || (f.owner >= 0 && f.n[1 - f.owner] > 0);
-    if (d && !(f.n[0] && f.n[1] && Math.abs(d) < 2)) f.cap = clamp(f.cap + Math.sign(d) * dt * (0.07 + 0.028 * Math.min(4, Math.abs(d))), -1, 1); if (f.owner === 0 && f.cap <= 0 || f.owner === 1 && f.cap >= 0) f.owner = -1; if (f.cap >= 1) f.owner = 0; if (f.cap <= -1) f.owner = 1;
+    if (d && !f.lock && !(G.as?.prep > 0) && !(f.n[0] && f.n[1] && Math.abs(d) < (G.as ? Assaut.MAJ : 2))) f.cap = clamp(f.cap + Math.sign(d) * dt * (G.as ? Assaut.vitesse(d) : 1) * (0.07 + 0.028 * Math.min(4, Math.abs(d))), -1, 1); if (f.owner === 0 && f.cap <= 0 || f.owner === 1 && f.cap >= 0) f.owner = -1; if (f.cap >= 1) f.owner = 0; if (f.cap <= -1) f.owner = 1;
     if (f.owner !== was) { if (f.owner >= 0) { for (const s of G.soldiers) if (s.team === f.owner && s.alive && hyp(s.pos.x - f.x, s.pos.z - f.z) < f.r) { s.caps++; s.score += 200; if (s === G.player.s) G.hud.feat('Secteur capturé', 200); } if (G.state === 'play') { G.hud.note(f.name, f.owner === G.player.s.team ? 'Secteur pris !' : "L'ennemi a pris le secteur"); G.audio.ui(f.owner === G.player.s.team ? 'flag' : 'alert', 0.7); } } else if (was === G.player.s.team && G.state === 'play') { G.hud.note(f.name, 'Nous perdons le secteur !'); G.audio.ui('alert', 0.5); } }
     const c = f.owner < 0 ? 0xcfc8b8 : TEAM[f.owner].hex; f.cloth.material.color.lerp(new THREE.Color(c), 1 - Math.exp(-dt * 3)); f.cloth.position.y = damp(f.cloth.position.y, f.y + 1.6 + 3.8 * Math.max(0.12, Math.abs(f.cap)), 3, dt); f.cloth.rotation.y = -0.25 + Math.sin(G.time * 0.3) * 0.15;
   }
-  const h = [0, 1].map(t => G.flags.filter(f => f.owner === t).length); if (h[0] !== h[1]) G.tickets[h[0] > h[1] ? 1 : 0] -= dt * 0.3 * Math.abs(h[0] - h[1]);
+  const h = [0, 1].map(t => G.flags.filter(f => f.owner === t).length); if (!G.as && h[0] !== h[1]) G.tickets[h[0] > h[1] ? 1 : 0] -= dt * 0.3 * Math.abs(h[0] - h[1]);
 }
 
 // ---------- Réapparition ----------
@@ -104,7 +107,7 @@ function setup() {
 }
 /** Nouvelle partie. renew : remet aussi la carte à neuf (inutile au tout premier démarrage). */
 function reset(renew = true) {
-  G.maxTickets = reserve(); G.tickets = [G.maxTickets, G.maxTickets]; G.clock = 0; G.warned = 0; G.wx.set(); setFlags(); for (const s of G.soldiers) { s.k = s.d = s.score = s.caps = s.built = 0; if (s.vehicle) { s.vehicle.exit(s); } s.alive = false; s.respT = rand(0, 1.2); s.body?.dispose(); s.body = s.rag = null; s.pos.set(0, -50, 0); } { const s = G.player.s, x = s.team ? 104 : -104; s.pos.set(x, G.terrain.height(x, 0), 0); } for (const b of G.corpses) b.dispose(); G.corpses.length = 0; G.player.mg = null; G.player.leaveMortar(); if (renew) { G.world.renew(); G.combat.clear(); G.fx.clear(); } for (const v of G.vehicles) { if (v.toss && v.wreck) R.scene.remove(v.wreck.tr); v.reset(); } for (const D of [...G.drones]) { D.alive = false; R.scene.remove(D.m); D.snd?.stop(); } G.drones.length = 0; G.bullets.length = 0; if (renew) { G.nav.reset(); G.hud.stale.length = 0; G.hud.drawMap(); } G.orders = null; G.rezN = 0; G.barrage = 14; G.droneT = 25; G.over = 0; $('feed').innerHTML = '';
+  G.maxTickets = reserve(); G.tickets = [G.maxTickets, G.maxTickets]; G.clock = 0; G.warned = 0; G.winner = null; G.wx.set(); setFlags(); Assaut.start(settings.team); for (const s of G.soldiers) { s.k = s.d = s.score = s.caps = s.built = 0; if (s.vehicle) { s.vehicle.exit(s); } s.alive = false; s.respT = rand(0, 1.2); s.body?.dispose(); s.body = s.rag = null; s.pos.set(0, -50, 0); } { const s = G.player.s, x = s.team ? 104 : -104; s.pos.set(x, G.terrain.height(x, 0), 0); } for (const b of G.corpses) b.dispose(); G.corpses.length = 0; G.player.mg = null; G.player.leaveMortar(); if (renew) { G.world.renew(); G.combat.clear(); G.fx.clear(); } for (const v of G.vehicles) { if (v.toss && v.wreck) R.scene.remove(v.wreck.tr); v.reset(); } for (const D of [...G.drones]) { D.alive = false; R.scene.remove(D.m); D.snd?.stop(); } G.drones.length = 0; G.bullets.length = 0; if (renew) { G.nav.reset(); G.hud.stale.length = 0; G.hud.drawMap(); } G.orders = null; G.rezN = 0; G.barrage = 14; G.droneT = 25; G.over = 0; $('feed').innerHTML = '';
 }
 function lock() { try { const p = canvas.requestPointerLock({ unadjustedMovement: true }); p?.catch?.(() => { try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* sera redemandé au clic */ } }); } catch { /* idem */ } }
 G.onLock = (on, err) => { if (G.state !== 'play') return; if (on) { $('pause').hidden = true; G.paused = false; } else if (!err && $('deploy').hidden && $('end').hidden && !G.test) { $('pause').hidden = false; G.paused = true; } };
@@ -114,19 +117,19 @@ function toMenu() { G.state = 'menu'; G.paused = false; G.timeScale = 1; G.playe
 function toPlay() { if (settings.size !== G.size) { location.reload(); return; } G.audio.start(); G.state = 'play'; G.paused = false; $('menu').hidden = $('end').hidden = true; reset(); const s = G.player.s; s.bot = null; s.name = 'Vous'; G.swapTeam(settings.team); s.wish.set(0, 0, 0); openDeploy(); if (document.documentElement.requestFullscreen && !document.fullscreenElement && !G.test) document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape']).catch(() => {})).catch(() => {}); }
 function openDeploy() { if (!G.player.s.alive) G.player.s.rez = false; G.player.skip = false; document.exitPointerLock?.(); $('death').hidden = true; $('pause').hidden = true; G.paused = false; G.hud.show(false); $('deploy').hidden = false; G.hud.deployMap(); deployT = 0; }
 let deployT = 0;
-function finish() { G.state = 'end'; const nul = Math.ceil(G.tickets[0]) === Math.ceil(G.tickets[1]), me = G.player.s.team, win = !nul && G.tickets[me] > G.tickets[1 - me]; document.exitPointerLock?.(); for (const e of ['deploy', 'death', 'pause', 'board']) $(e).hidden = true; if (G.player.photo) G.player.togglePhoto(); G.hud.show(false); const e = $('end'); e.children[0].textContent = nul ? 'MATCH NUL' : win ? 'VICTOIRE' : 'DÉFAITE'; e.children[0].style.color = TEAM[win ? me : 1 - me].color; e.children[1].textContent = nul ? "Aucun camp n'a cédé. La boue non plus." : win ? 'Le front a tenu. La boue garde le reste.' : 'La ligne a cédé. Il ne reste que la boue.'; G.hud.board($('eb'), true); e.hidden = false; const s = G.player.s; if (s.vehicle) s.vehicle.exit(s); s.wish.set(0, 0, 0); s.sprint = false; if (s.alive) s.body.show(true); G.audio.ui(win ? 'flag' : 'alert', 0.8, 0.7); }
+function finish() { G.state = 'end'; const A = G.as, nul = !A && Math.ceil(G.tickets[0]) === Math.ceil(G.tickets[1]), me = G.player.s.team, win = A ? G.winner === me : !nul && G.tickets[me] > G.tickets[1 - me]; document.exitPointerLock?.(); for (const e of ['deploy', 'death', 'pause', 'board']) $(e).hidden = true; if (G.player.photo) G.player.togglePhoto(); G.hud.show(false); const e = $('end'); e.children[0].textContent = nul ? 'MATCH NUL' : win ? 'VICTOIRE' : 'DÉFAITE'; e.children[0].style.color = TEAM[win ? me : 1 - me].color; e.children[1].textContent = A ? (G.winner === A.att ? 'Les trois secteurs sont tombés : la ligne est percée.' : G.tickets[A.att] <= 0 ? `L'attaque s'est épuisée au secteur ${A.k + 1} sur 3.` : `La défense a tenu : ${A.k} secteur${A.k > 1 ? 's' : ''} sur 3 perdu${A.k > 1 ? 's' : ''}.`) : nul ? "Aucun camp n'a cédé. La boue non plus." : win ? 'Le front a tenu. La boue garde le reste.' : 'La ligne a cédé. Il ne reste que la boue.'; G.hud.board($('eb'), true); e.hidden = false; const s = G.player.s; if (s.vehicle) s.vehicle.exit(s); s.wish.set(0, 0, 0); s.sprint = false; if (s.alive) s.body.show(true); G.audio.ui(win ? 'flag' : 'alert', 0.8, 0.7); }
 
 /** Artillerie : salves annoncées par un sifflement, sur le no man's land et les secteurs disputés. */
 function director(dt) {
-  G.barrage -= dt; if (G.barrage < 0) { G.barrage = rand(26, 48); const hot = G.flags.filter(f => f.contest), f = hot.length && Math.random() < 0.5 ? pick(hot) : null, x = f ? f.x : rand(-56, 56), z = f ? f.z : rand(24 - PLAY_Z, PLAY_Z - 24), n = 4 + ((Math.random() * 5) | 0); for (let i = 0; i < n; i++) { const a = rand(6.28), r = rand(4, 24); G.combat.shell(clamp(x + Math.cos(a) * r, -84, 84), clamp(z + Math.sin(a) * r, 4 - PLAY_Z, PLAY_Z - 4), i * rand(0.35, 0.9)); } if (G.state === 'play') G.hud.note("Tir d'artillerie", 'À couvert !'); }
+  if (G.as?.prep > 0) return; G.barrage -= dt; if (G.barrage < 0) { G.barrage = rand(26, 48); const hot = G.flags.filter(f => f.contest), f = hot.length && Math.random() < 0.5 ? pick(hot) : null, x = f ? f.x : rand(-56, 56), z = f ? f.z : rand(24 - PLAY_Z, PLAY_Z - 24), n = 4 + ((Math.random() * 5) | 0); for (let i = 0; i < n; i++) { const a = rand(6.28), r = rand(4, 24); G.combat.shell(clamp(x + Math.cos(a) * r, -84, 84), clamp(z + Math.sin(a) * r, 4 - PLAY_Z, PLAY_Z - 4), i * rand(0.35, 0.9)); } if (G.state === 'play') G.hud.note("Tir d'artillerie", 'À couvert !'); }
   G.droneT -= dt; // les éclaireurs lancent eux-mêmes leurs drones (bot.js), à tour de rôle
 }
 
 function step(dt) {
-  G.dt = dt; G.time += dt; const T = G.terrain; if (G.state === 'play') { G.player.update(dt); const P = G.player, s = P.s; if (!s.alive && $('deploy').hidden) { P.deadT = (P.deadT || 0) + dt; const b = s.down && s.rezBy; $('death').children[3].textContent = b ? `${b.s.name} vient vous relever · Espace : se redéployer` : ''; if (P.skip || P.deadT > (b ? 13 : 3.6)) openDeploy(); } }
-  for (const s of G.soldiers) { if (s.rezBy && (!s.rezBy.s.alive || s.rezBy.job?.o !== s)) s.rezBy = null; if (!s.alive) { if (s.bot && !(s.down && (s.rezBy || G.time - (s.rezP || -9) < 0.3))) { s.respT = (s.respT ?? 5) - dt; if (s.respT < 0 && G.state !== 'end') { s.respT = rand(5, 9); spawnBot(s); } } } else if (s.bot) s.bot.update(dt); s.update(dt); } for (const v of G.vehicles) v.update(dt); bases(dt); for (const D of [...G.drones]) if (D !== G.player.drone) D.update(dt);
+  G.dt = dt; G.time += dt; const T = G.terrain; if (G.state === 'play') { G.player.update(dt); const P = G.player, s = P.s; if (!s.alive && $('deploy').hidden) { P.deadT = (P.deadT || 0) + dt; const b = s.down && s.rezBy; $('death').children[3].textContent = b ? `${b.s.name} vient vous relever · ${keyLabel('Space')} : se redéployer` : ''; if (P.skip || P.deadT > (b ? 13 : 3.6)) openDeploy(); } }
+  for (const s of G.soldiers) { if (s.rezBy && (!s.rezBy.s.alive || s.rezBy.job?.o !== s)) s.rezBy = null; if (!s.alive) { if (s.bot && !(s.down && (s.rezBy || G.time - (s.rezP || -9) < 0.3))) { s.respT = (s.respT ?? 5) - dt; if (s.respT < 0 && G.state !== 'end') { s.respT = rand(5, 9); spawnBot(s); } } } else if (s.bot) { if (Assaut.attente && s.team === G.as.att) { s.wish.set(0, 0, 0); s.sprint = s.aiming = false; } else s.bot.update(dt); } s.update(dt); } for (const v of G.vehicles) v.update(dt); bases(dt); for (const D of [...G.drones]) if (D !== G.player.drone) D.update(dt);
   for (const f of G.emplacements) { const P = G.player, u = f.user; if (u) f.gun.rotation.set(u === P.s ? P.pitch : u.pitch, u === P.s ? P.yaw : u.yaw, 0); f.rec = damp(f.rec || 0, 0, 20, dt); f.gun.position.y = f.y + 1.09; }
-  for (const b of G.corpses) b.detail(R.camera, false); G.combat.update(dt); G.world.update(dt); G.nav.tick(); if (G.state !== 'end') { updateFlags(dt); director(dt); if (!settings.reserve) for (const t of [0, 1]) G.tickets[t] = Math.max(1, G.tickets[t]); if (G.state !== 'play' || !G.player.photo) G.clock += dt; const left = G.left(); if (G.state === 'play') for (const [n, t] of [[1, 300], [2, 60]]) if (G.warned < n && left < t && settings.duration * 60 > t * 1.5) { G.warned = n; G.hud.note(t > 60 ? 'Cinq minutes' : 'Dernière minute', 'Le camp qui garde le plus de renforts gagne'); G.audio.ui('alert', 0.5); } if ((Math.min(...G.tickets) <= 0 || left <= 0) && !G.over) { if (G.state === 'play') { G.over = 1; finish(); } else reset(); } } G.wx.update(dt); G.fx.update(dt); T.flush();
+  G.combat.update(dt); G.world.update(dt); G.nav.tick(); if (G.state !== 'end') { updateFlags(dt); director(dt); if (!settings.reserve) for (const t of [0, 1]) G.tickets[t] = Math.max(1, G.tickets[t]); if (G.state !== 'play' || !G.player.photo) { if (!(G.as?.prep > 0)) G.clock += dt; } const left = G.left(); if (G.state === 'play') for (const [n, t] of [[1, 300], [2, 60]]) if (G.warned < n && left < t && settings.duration * 60 > t * 1.5) { G.warned = n; G.hud.note(t > 60 ? 'Cinq minutes' : 'Dernière minute', G.as ? 'La défense gagne si elle tient jusqu’au bout' : 'Le camp qui garde le plus de renforts gagne'); G.audio.ui('alert', 0.5); } if (G.as && G.winner === null && (left <= 0 || G.tickets[G.as.att] <= 0)) G.winner = 1 - G.as.att; if ((G.as ? G.winner !== null : Math.min(...G.tickets) <= 0 || left <= 0) && !G.over) { if (G.state === 'play') { G.over = 1; finish(); } else reset(); } } G.wx.update(dt); G.fx.update(dt); T.flush();
 }
 
 // ---------- Caméra cinématique du menu ----------
@@ -152,9 +155,9 @@ function tick(rdt) {
  */
 function warm() {
   const c = R.camera, S = new THREE.Group(), VM = new THREE.Group(), P = G.player, put = (o, i) => { o.position.set((i % 9 - 4) * 0.9, ((i / 9) | 0) * 0.7 - 1.4, -6); S.add(o); }, bark = G.world.treeB[0].m, U = G.combat; let n = 0; c.position.set(-60, G.terrain.height(-60, 3) + 2, 3); c.lookAt(0, 4, 3); S.position.copy(c.position); S.quaternion.copy(c.quaternion);
-  put(buildGunFar('shovel'), n++); for (const id in W) { put(buildGunFar(id), n++); const g = buildGun(id); g.position.set((n % 5 - 2) * 0.1, 0, -0.9); VM.add(g); } for (const k of ['hammer', 'shovel']) { const t = (P.tools[k] ||= makeTool(k)); t.position.set(0, 0, -0.9); VM.add(t); } P.hands.r.position.set(0, 0, -0.9); P.hands.l.position.set(0, 0, -0.9); VM.add(P.hands.r, P.hands.l);
+  new Body(0, R.scene).dispose(); // prépare le dessin groupé des soldats
+  put(buildGunFar('pkm'), n++); Crowd.gun('shovel'); for (const id in W) { Crowd.gun(id); const g = buildGun(id); g.position.set((n % 5 - 2) * 0.1, 0, -0.9); VM.add(g); } for (const k of ['hammer', 'shovel']) { const t = (P.tools[k] ||= makeTool(k)); t.position.set(0, 0, -0.9); VM.add(t); } P.hands.r.position.set(0, 0, -0.9); P.hands.l.position.set(0, 0, -0.9); VM.add(P.hands.r, P.hands.l);
   for (const g of [U.rocketG, U.nadeG, U.mineG]) put(caster(new THREE.Mesh(g, U.rm)), n++); put(caster(new THREE.Mesh(bark.geometry, bark.material)), n++); for (const k in FORTS) for (const m of [G.world.ghostMat, P.gm.ok, P.gm.no]) { const o = G.world.ghostMesh(k); o.material = m; put(o, n++); }
-  for (const t of [0, 1]) for (const l of [false, true]) put(new THREE.Mesh(bodyGeometry(t, l), bark.material), n++);
   const d = Drone.mesh(); put(d, n++); for (const k of ['tank', 'ifv']) for (const t of [0, 1]) for (const b of [false, true]) put(buildVehicle(k, t, b).root, n++);
   const all = []; S.traverse(o => all.push(o)); VM.traverse(o => all.push(o)); for (const o of all) { o.frustumCulled = false; o.visible = true; } R.scene.add(S); R.vmScene.add(VM); G.fx.explosion(V(-52, G.terrain.height(-52, 3) + 1, 3), 3); G.fx.decal(V(-52, G.terrain.height(-52, 3), 3), V(0, 1, 0), 1, null); G.fx.update(0.02); R.vmFlash.intensity = 1; P.lit = 1; U.br[0].t = 0.5; U.brOn = 1; G.wx.dome.visible = G.wx.drops.visible = true; G.wx.ru.k.value = 1; G.fx.slab('brick', V(-52, 3, 3), 1, 1, 0.3, new THREE.Quaternion(), V()); G.fx.update(0.01);
   Batch.all = true; for (let i = 0; i < 2; i++) { R.camera.updateMatrixWorld(); R.render(true); } Batch.all = false; R.scene.remove(S); R.vmScene.remove(VM); for (const o of [P.hands.r, P.hands.l, ...Object.values(P.tools)]) { o.position.set(0, 0, 0); o.removeFromParent(); } P.gunId = null; R.vmFlash.intensity = 0; G.wx.set(); G.fx.clear(); G.fx.update(0);

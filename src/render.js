@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { A } from './assets.js';
 import { G, clamp, settings, V } from './core.js';
-import { Batch, proxies } from './mesh.js';
+import { Batch, proxies, ombres } from './mesh.js';
+import { Crowd } from './crowd.js';
 
 // sh : ombres recalculées une image sur sh ; half : fumées en demi-résolution ; lod : portée des sacs détaillés ; min : plancher de la résolution dynamique
 export const QUALITY = {
@@ -25,7 +26,7 @@ export class Renderer {
     // Carte graphique réellement utilisée : sur un portable, Chrome choisit souvent la puce intégrée
     const gl = r.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); this.weak = /Intel(?!.*Arc.*[AB]\d{3})|SwiftShader|Basic Render|Radeon(\(TM\))? (Graphics|Vega)/i.test(this.gpu);
     if (settings.auto) settings.quality = this.weak ? 'low' : 'high'; this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.gpuMs = 0; this.up = 0; this.hold = 3;
-    const sm = r.shadowMap, shadows = sm.render; sm.render = (...a) => { for (const m of proxies) { const u = m.userData; u.g = m.geometry; u.n = m.count; m.geometry = u.sg; if (u.sc !== undefined) m.count = u.sc; } shadows.apply(sm, a); for (const m of proxies) { m.geometry = m.userData.g; m.count = m.userData.n; } };
+    const sm = r.shadowMap, shadows = sm.render; sm.render = (...a) => { for (const m of proxies) { const u = m.userData; u.g = m.geometry; u.n = m.count; m.geometry = u.sg; if (u.sc !== undefined) m.count = u.sc; } for (const k in ombres) ombres[k].visible = true; shadows.apply(sm, a); for (const k in ombres) ombres[k].visible = false; for (const m of proxies) { m.geometry = m.userData.g; m.count = m.userData.n; } };
     this.scene = new THREE.Scene(); this.fxScene = new THREE.Scene(); this.vmScene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.08, 1800);
     this.vmCam = new THREE.PerspectiveCamera(52, 1, 0.01, 10);
@@ -136,8 +137,16 @@ export class Renderer {
     p.set(0, 0, 0).addScaledVector(x, a).addScaledVector(y, b).addScaledVector(z, d); L.target.position.copy(p); L.position.copy(p).addScaledVector(z, 130); L.updateMatrixWorld(); L.target.updateMatrixWorld();
   }
 
+  /** Champ horizontal de la caméra, élargi, pour écarter les lots qui sont dans le dos. Change d'identifiant quand il faut retrier. */
+  champ() {
+    const c = this.camera, v = (this.vue ||= { id: 0, fx: 1, fz: 0, c: -2, h: 0 }), f = V(); c.getWorldDirection(f); const l = Math.hypot(f.x, f.z); let h = Math.PI;
+    if (l > 0.55) { f.x /= l; f.z /= l; h = 0; const ty = Math.tan(c.fov * Math.PI / 360), tx = ty * c.aspect, p = V(); for (const i of [-1, 1]) for (const j of [-1, 1]) { p.set(i * tx, j * ty, -1).transformDirection(c.matrixWorld); const q = Math.hypot(p.x, p.z); h = q < 0.3 ? Math.PI : Math.max(h, Math.acos(clamp((p.x * f.x + p.z * f.z) / q, -1, 1))); if (h === Math.PI) break; } }
+    const M = 0.2, e = Math.acos(clamp(f.x * v.fx + f.z * v.fz, -1, 1)); // marge de 11 degrés, retri quand elle est consommée
+    if (h >= Math.PI - M) { if (v.c > -2) { v.c = -2; v.h = Math.PI; v.id++; } return v; }
+    if (v.c <= -2 || h + e > v.h + M * 0.9 || h < v.h - 0.35) { v.fx = f.x; v.fz = f.z; v.h = h; v.c = Math.cos(Math.min(Math.PI, h + M)); v.id++; } return v;
+  }
   render(showVM) {
-    const { r, camera: c } = this, q = Q(); r.info.reset(); this.updateSun(); c.updateMatrixWorld(); this.clock(true); const lk = Math.max(1, Math.round(78 / c.fov)) * q.lod; for (const b of Batch.lods) { b.sort(c.position, lk, this.sunBox); b.m.visible = Batch.all || b.m.count > 0; b.far.visible = Batch.all || b.far.count > 0; } r.shadowMap.autoUpdate = !(q.sh > 1) || !this.sun.shadow.map || (this.sn = (this.sn | 0) + 1) % q.sh === 0;
+    const { r, camera: c } = this, q = Q(); r.info.reset(); this.updateSun(); c.updateMatrixWorld(); this.clock(true); const lk = Math.max(1, Math.round(78 / c.fov)) * q.lod; const vue = this.champ(); Crowd.update(c, this.sunBox); for (const g of G.world?.grass || []) g.im.visible = Batch.all || Math.hypot(Math.max(0, Math.abs((g.cx + 0.5) * 32 - c.position.x) - 16), Math.max(0, Math.abs((g.cz + 0.5) * 32 - c.position.z) - 16)) < 95 * lk; for (const b of Batch.lods) { b.sort(c.position, lk, this.sunBox, vue); if (b.sh) b.sh.visible = Batch.all || b.sh.count > 0; b.m.visible = Batch.all || b.m.count > 0; b.far.visible = Batch.all || b.far.count > 0; } r.shadowMap.autoUpdate = !(q.sh > 1) || !this.sun.shadow.map || (this.sn = (this.sn | 0) + 1) % q.sh === 0;
     r.setRenderTarget(this.rt); r.clear(); r.render(this.scene, c);
     const D = this.rt.depthTexture;
     if (q.ao) {

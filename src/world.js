@@ -115,7 +115,16 @@ export const FORTS = {
   supply: { name: 'Caisse de ravitaillement', hp: 160, cost: 3, time: 1.6, mat: 'wood', boxes: [[0, 0.25, 0, 0.5, 0.25, 0.28]], crush: 1 },
 };
 export const FORT_KEYS = Object.keys(FORTS);
+/** Bois jouables [x, z, rayon, arbres], répétés par symétrie centrale. */
+const FORETS = [[-103, 72, 16, 34], [-82, 84, 13, 24], [-102, -76, 16, 34], [-80, -84, 12, 22], [-57, 48, 11, 16], [-57, -48, 11, 16], [-17, 76, 13, 26], [-16, -62, 11, 18], [-58, 80, 11, 18], [-102, 46, 11, 18]];
 export const roadZ = x => Math.sin(x * 0.028) * 5;
+
+/** Demi-largeur et profondeur des tranchées. */
+const DEMI = 1.1, CREUX = 1.8;
+/** Pièce dressée à la verticale mais dont la base suit la pente (kx le long, kz en travers). */
+const pente = (x, y, z, yaw, sx, sy, sz, kx = 0, kz = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw); return new THREE.Matrix4().set(c * sx, 0, s * sz, x, kx * sx, sy, kz * sz, y, -s * sx, 0, c * sz, z, 0, 0, 0, 1); };
+/** Emprise au sol d'un ouvrage. */
+const emprise = D => (D.foot ||= D.boxes.reduce((a, [x, , z, hx, , hz]) => [Math.max(a[0], Math.abs(x) + hx), Math.max(a[1], Math.abs(z) + hz)], [0, 0]));
 
 export class World {
   constructor(R) { this.R = R; this.scene = R.scene; this.cells = new Array(CG * CG).fill(0).map(() => []); this.stamp = 0; this.forts = []; this.ghosts = []; this.trees = []; this.props = []; this.buildings = []; this.falling = []; this.grass = []; this.trenches = []; this.navL = []; this.pending = []; this.supplies = []; this.mortars = []; this.mines = []; this.covers = []; this.props2 = []; this.heaps = []; this.heapsL = []; this.pits = []; this.clods = []; this.cables = []; this.wrecks = []; }
@@ -139,20 +148,20 @@ export class World {
     if (Math.abs(dz) < 1e-7) { if (Math.abs(oz) > b.hz) return null; } else { k = 1 / dz; a = (-b.hz - oz) * k; c = (b.hz - oz) * k; s = -1; if (a > c) { const t = a; a = c; c = t; s = 1; } if (a > t0) { t0 = a; ax = 2; sg = s; } if (c < t1) t1 = c; if (t0 > t1) return null; }
     return { t: ax < 0 ? 0 : t0, n: ax < 0 || ax === 1 ? V(0, ax < 0 ? 1 : sg, 0) : ax === 0 ? V(b.c * sg, 0, -b.s * sg) : V(b.s * sg, 0, b.c * sg) };
   }
-  /** Rayon contre relief + obstacles. sight : ignore ce qui ne masque pas la vue. */
-  raycast(o, d, max, sight = false) {
-    let best = null; const tt = G.terrain.raycast(o, d, max); if (tt >= 0) { max = tt; best = { t: tt, mat: 'dirt', box: null, n: null }; }
-    const s = ++this.stamp, step = 3, fl = Math.max(Math.abs(d.x), Math.abs(d.z)); let lx = -1, lz = -1;
-    for (let t = 0; ; t += fl > 0.01 ? step : max + 1) {
-      const tc = Math.min(t, max), cx = clamp((o.x + d.x * tc + HALF) >> 2, 0, CM), cz = clamp((o.z + d.z * tc + HALF) >> 2, 0, CM);
-      if (cx !== lx || cz !== lz) { lx = cx; lz = cz; for (let j = Math.max(0, cz - 1); j <= Math.min(CM, cz + 1); j++) for (let i = Math.max(0, cx - 1); i <= Math.min(CM, cx + 1); i++) for (const b of this.cells[j * CG + i]) { if (b.st === s) continue; b.st = s; if (sight && b.see) continue; const h = World.rayBox(o, d, b, max); if (h && h.t < max) { max = h.t; best = { t: h.t, n: h.n, box: b, mat: b.mat }; } } }
-      if (!(t < max)) break; // couvre aussi une longueur invalide
+  /** Rayon contre relief + obstacles, case par case. sight : ignore ce qui ne masque pas la vue ; any : s'arrête au premier obstacle trouvé et renvoie true. */
+  raycast(o, d, max, sight = false, any = false) {
+    let best = null; const tt = G.terrain.raycast(o, d, max); if (tt >= 0) { if (any) return true; max = tt; best = { t: tt, mat: 'dirt', box: null, n: null }; }
+    const s = ++this.stamp, ux = (o.x + HALF) / 4, uz = (o.z + HALF) / 4, sx = d.x < 0 ? -1 : 1, sz = d.z < 0 ? -1 : 1, ex = 4 / Math.abs(d.x), ez = 4 / Math.abs(d.z); let cx = Math.floor(ux), cz = Math.floor(uz), tx = (sx > 0 ? cx + 1 - ux : ux - cx) * ex, tz = (sz > 0 ? cz + 1 - uz : uz - cz) * ez;
+    if (!(tx >= 0)) tx = Infinity; if (!(tz >= 0)) tz = Infinity;
+    for (let n = 0; n < 2 * CG; n++) {
+      const L = this.cells[clamp(cz, 0, CM) * CG + clamp(cx, 0, CM)]; if (!L) break; for (let k = 0; k < L.length; k++) { const b = L[k]; if (b.st === s) continue; b.st = s; if (sight && b.see) continue; const h = World.rayBox(o, d, b, max); if (h && h.t < max) { if (any) return true; max = h.t; best = { t: h.t, n: h.n, box: b, mat: b.mat }; } }
+      let t; if (tx < tz) { t = tx; tx += ex; cx += sx; } else { t = tz; tz += ez; cz += sz; } if (!(t < max)) break; // couvre aussi une longueur invalide
     }
     if (best) { best.p = V(o.x + d.x * best.t, o.y + d.y * best.t, o.z + d.z * best.t); if (!best.n) best.n = G.terrain.normal(best.p.x, best.p.z, V()); }
     return best;
   }
   /** Vue dégagée entre deux points (relief, murs, fumée). */
-  los(a, b) { const d = V().subVectors(b, a), l = d.length(); if (l < 0.01) return true; d.divideScalar(l); if (G.fx.blocked(a, b)) return false; return !this.raycast(a, d, l - 0.25, true); }
+  los(a, b) { const d = V().subVectors(b, a), l = d.length(); if (l < 0.01) return true; d.divideScalar(l); if (G.fx.blocked(a, b)) return false; return !this.raycast(a, d, l - 0.25, true, true); }
 
   /** Hauteur de marche : relief ou dessus d'obstacle accessible depuis y. */
   ground(x, z, y, r = 0.22) {
@@ -201,12 +210,11 @@ export class World {
       if (BIG) tr.push(m(line(-42, 95, 150, 2.2, 1)), m(line(-42, -150, -95, 2.2, 1)), m(line(-72, 84, 146, 1.8, 1)), m(line(-72, -146, -84, 1.8, 1)));
       for (const [x0, z0, x1, z1] of [...(BIG ? [[-71, 92, -43, 96], [-71, 118, -43, 115], [-71, -90, -43, -96], [-71, -118, -43, -116], [-41, 110, -31, 111], [-41, -106, -22, -112]] : []), [-71, 31, -43, 28], [-71, 60, -43, 64], [-71, -36, -43, -34], [-71, -62, -43, -66], [-41, 48, -19, 44], [-41, -28, -22, -36], [-41, -62, -20, -60]]) { const p = [], n = 5; for (let i = 0; i <= n; i++) p.push([lerp(x0, x1, i / n), lerp(z0, z1, i / n) + (i % n ? (i & 1 ? 1.9 : -1.9) : 0)]); tr.push(m({ p, s: 0 })); } }
     this.trenches = tr; this.trenchMask = new Uint8Array(WORLD * WORLD);
-    for (const t of tr) this.carve(t);
-    this.houses(r); this.digPits();
+    this.carve(tr); this.houses(r); this.digPits(); T.snap(this.sd);
     T.build(); T.listeners.push((x, z, R) => this.onTerrain(x, z, R));
     this.batches(); for (const b of this.buildings) this.finishBuilding(b);
     this.camp(); this.dressTrenches(r); this.plant(r); this.scatter(r); this.dressPits(r); this.grow(r); this.decors();
-    this.forts0 = this.forts.map(f => [f.type, f.x, f.z, f.yaw, { y: f.y }]); this.props0 = [...this.props];
+    this.forts0 = this.forts.map(f => [f.type, f.x, f.z, f.yaw, { y: f.y, kx: f.kx, kz: f.kz }]); this.props0 = [...this.props];
   }
 
   /** Remise à neuf complète entre deux parties : relief, bâtiments, ouvrages, abris, planches, arbres, accessoires, herbe. */
@@ -220,16 +228,30 @@ export class World {
     for (const g of this.grass) { g.L = [...g.L0]; const a = g.im.instanceMatrix; a.array.set(g.m0); a.clearUpdateRanges(); a.needsUpdate = true; }
   }
 
-  carve(t) {
-    const T = G.terrain, P = t.p, floor = 1.0, top = 1.42, depth = 1.92; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    T.each(x0 - 4, z0 - 4, x1 + 4, z1 + 4, (x, z, o) => {
-      let d = 1e9, nx = 0, al = 0, acc = 0; for (let i = 0; i + 1 < P.length; i++) { const q = segDist(x, z, P[i][0], P[i][1], P[i + 1][0], P[i + 1][1]), L = hyp(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]); if (q.d < d) { d = q.d; nx = lerp(P[i][0], P[i + 1][0], q.t); al = acc + L * q.t; } acc += L; }
-      if (d > 3.6) return; const b = Terrain.base(x, z), m = o * 4;
-      if (d < top) {
-        let dp = depth; if (t.s && (x - nx) * t.s > 0.45 && Math.sin(al * 0.55) > -0.25) dp = depth - 0.62; const k = 1 - smooth(floor, top, d); T.h[o] = Math.min(T.h[o], lerp(b, b - dp, k)); T.mix[m + 2] = 0; T.mix[m] *= 0.5; T.mix[m + 1] = d < floor ? 165 : 60;
-        const c = (Math.floor(z) + HALF) * WORLD + Math.floor(x) + HALF; if (d < 1.3) this.trenchMask[c] = 1;
-      } else { const c = (Math.floor(z) + HALF) * WORLD + Math.floor(x) + HALF; if (!this.trenchMask[c] && T.h[o] > b - 1) { T.h[o] = Math.max(T.h[o], b + 0.36 * Math.sin((d - top) / 2.2 * Math.PI) * (0.8 + 0.5 * vnoise(x, z))); T.mix[m + 2] *= smooth(2.2, 3.6, d); } }
+  /** Creuse tout le réseau d'un coup. sd : distance signée au bord le plus proche (négative dans la tranchée), d'où viennent relief, parois et boisage. */
+  carve(tr) {
+    const T = G.terrain, sd = (this.sd = new Float32Array(T.h.length).fill(9)), cell = (x, z) => (Math.floor(z) + HALF) * WORLD + Math.floor(x) + HALF;
+    for (const { p: P } of tr) for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1]; T.each(Math.min(ax, bx) - 4.5, Math.min(az, bz) - 4.5, Math.max(ax, bx) + 4.5, Math.max(az, bz) + 4.5, (x, z, o) => { const d = segDist(x, z, ax, az, bx, bz).d - DEMI; if (d < sd[o]) sd[o] = d; }); }
+    T.each(-HALF, -HALF, HALF - 0.5, HALF - 0.5, (x, z, o) => {
+      const d = sd[o]; if (d > 2.6) return; const b = Terrain.base(x, z), m = o * 4;
+      if (d < 0) { T.h[o] = b - CREUX; T.mix[m + 2] = 0; T.mix[m] *= 0.5; T.mix[m + 1] = d < -0.3 ? 165 : 90; if (d < -0.1) this.trenchMask[cell(x, z)] = 1; }
+      else { const h = b + 0.34 * Math.sin(Math.min(1, d / 2.4) * Math.PI) * (0.8 + 0.5 * vnoise(x, z)), k = 1 - smooth(1.3, 2.6, d); T.h[o] = lerp(T.h[o], Math.max(h, Math.min(T.h[o], h + 0.25)), k); T.mix[m + 2] *= smooth(0.9, 2.6, d); }
     });
+  }
+  sdAt(x, z) { const n = WORLD * 2, i = clamp(Math.round((x + HALF) * 2), 0, n), j = clamp(Math.round((z + HALF) * 2), 0, n); return this.sd[j * (n + 1) + i]; }
+  /** Contours fermés du réseau, simplifiés en arêtes droites : [[x, z], ...]. */
+  contours() {
+    const n = WORLD * 2, S = n + 1, D = this.sd, L = new Map(), P = new Map(), lk = (a, b) => { for (const [u, v] of [[a, b], [b, a]]) { const q = L.get(u); if (q) q.push(v); else L.set(u, [v]); } };
+    const hz = (i, j) => { const o = j * S + i, k = o * 2; if (!P.has(k)) { const t = D[o] / (D[o] - D[o + 1]); P.set(k, [(i + t) / 2 - HALF, j / 2 - HALF]); } return k; }, vt = (i, j) => { const o = j * S + i, k = o * 2 + 1; if (!P.has(k)) { const t = D[o] / (D[o] - D[o + S]); P.set(k, [i / 2 - HALF, (j + t) / 2 - HALF]); } return k; };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * S + i, a = D[o] < 0, b = D[o + 1] < 0, c = D[o + S] < 0, d = D[o + S + 1] < 0; if (a === b && b === c && c === d) continue; const E = []; if (a !== b) E.push(hz(i, j)); if (b !== d) E.push(vt(i + 1, j)); if (c !== d) E.push(hz(i, j + 1)); if (a !== c) E.push(vt(i, j)); if (E.length === 2) lk(E[0], E[1]); else if (a) { lk(E[0], E[1]); lk(E[2], E[3]); } else { lk(E[0], E[3]); lk(E[1], E[2]); } }
+    const out = [], vu = new Set(); for (const s of L.keys()) { if (vu.has(s)) continue; const C = []; let q = s; while (q !== undefined) { vu.add(q); C.push(P.get(q)); q = L.get(q).find(k => !vu.has(k)); } if (C.length < 6) continue;
+      let far = 0, fd = 0; C.forEach((p, i) => { const d = hyp(p[0] - C[0][0], p[1] - C[0][1]); if (d > fd) { fd = d; far = i; } }); const keep = new Set([0, far]), dp = (a, b) => { const A = C[a], B = C[b % C.length]; let m = -1, md = 0.13; for (let i = a + 1; i < b; i++) { const d = segDist(C[i][0], C[i][1], A[0], A[1], B[0], B[1]).d; if (d > md) { md = d; m = i; } } if (m > 0) { keep.add(m); dp(a, m); dp(m, b); } }; dp(0, far); dp(far, C.length); out.push([...keep].sort((a, b) => a - b).map(i => C[i])); }
+    return out;
+  }
+  /** Pose un rectangle (demi-côtés hx, hz) sur le sol : hauteur et pentes telles qu'aucun point du dessous ne flotte. */
+  fit(x, z, yaw, hx, hz, lim = 0.6) {
+    const T = G.terrain, c = Math.cos(yaw), s = Math.sin(yaw), P = []; let m = 0, xx = 0, zz = 0, xh = 0, zh = 0; for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) { const a = i / 4 * hx, b = j / 2 * hz, h = T.height(x + a * c + b * s, z - a * s + b * c); P.push([a, b, h]); m += h / 45; xx += a * a; zz += b * b; xh += a * h; zh += b * h; }
+    const kx = clamp(xh / xx, -lim, lim), kz = clamp(zh / zz, -lim, lim); let y = 1e9, hi = -1e9; for (const [a, b, h] of P) { const q = h - a * kx - b * kz; if (q < y) y = q; if (q > hi) hi = q; } return { y: y - 0.02, kx, kz, gap: hi - y, m };
   }
 
   // ---------- Lots d'instances ----------
@@ -240,16 +262,16 @@ export class World {
     const hes = new THREE.MeshStandardMaterial({ map: A.tex.hesco, normalMap: A.tex.burlapN, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.95, vertexColors: true, color: 0xd8ccb0 });
     const crateLow = coarse(crate.geo), rond = surf('bark_brown_02', { color: 0xc4b6a4 });
     this.bt = {
-      plank: new Batch(S, bx, worldUV(surf('old_planks_02', { color: 0xb0a090 }), 0.55), BIG ? 5200 : 3200),
-      concrete: new Batch(S, bx, worldUV(surf('cracked_concrete_wall'), 0.4, null, true), BIG ? 4200 : 2400), lining: new Batch(S, liningGeo(7), rond, BIG ? 1500 : 900, { low: liningGeo(4), sg: liningGeo(3), dist: 16 }), rondin: new Batch(S, log(0.14, 1, 7, 0, 0, 0, 0, 0, 1.5708), rond, BIG ? 1100 : 680), butte: new Batch(S, moundGeo(), surf('brown_mud_03', { color: 0xb8a48c }), 60), motte: new Batch(S, new THREE.DodecahedronGeometry(0.13, 0).scale(1.2, 0.75, 1), surf('brown_mud_03', { color: 0x8a7460 }), 260), lampe: new Batch(S, mergeGeometries([cyl(0.045, 0.05, 0.13, 8), cyl(0.06, 0.05, 0.03, 8, 0, 0.09, 0)]), new THREE.MeshStandardMaterial({ color: 0x201408, emissive: 0xffa040, emissiveIntensity: 5 }), 40, { shadow: false }),
+      plank: new Batch(S, bx, worldUV(surf('old_planks_02', { color: 0xb0a090 }), 0.55), BIG ? 7400 : 4600),
+      concrete: new Batch(S, bx, worldUV(surf('cracked_concrete_wall'), 0.4, null, true), BIG ? 4200 : 2400), lining: new Batch(S, liningGeo(7), rond, BIG ? 2400 : 1500, { low: liningGeo(4), sg: liningGeo(3), dist: 16 }), rondin: new Batch(S, log(0.14, 1, 7, 0, 0, 0, 0, 0, 1.5708), rond, BIG ? 3000 : 1900), butte: new Batch(S, moundGeo(), surf('brown_mud_03', { color: 0xb8a48c }), 60), motte: new Batch(S, new THREE.DodecahedronGeometry(0.13, 0).scale(1.2, 0.75, 1), surf('brown_mud_03', { color: 0x8a7460 }), 260), lampe: new Batch(S, mergeGeometries([cyl(0.045, 0.05, 0.13, 8), cyl(0.06, 0.05, 0.03, 8, 0, 0.09, 0)]), new THREE.MeshStandardMaterial({ color: 0x201408, emissive: 0xffa040, emissiveIntensity: 5 }), 40, { shadow: false }),
       parapet: new Batch(S, parapetGeo(7), rond, BIG ? 420 : 260, { low: parapetGeo(4), sg: parapetGeo(3), dist: 20 }), mortar: new Batch(S, mortarGeo(), new THREE.MeshStandardMaterial({ color: 0x3c4232, metalness: 0.55, roughness: 0.55 }), 30), bags: LB(BIG ? 700 : 420, q => bagWall(2.1, 5, 2, 1, null, q)), bags2: LB(BIG ? 700 : 420, q => bagWall(2.1, 3, 2, 7, null, q)),
       slit: LB(90, q => bagWall(2.1, 11, 2, 3, (x, j) => j >= 7 && j <= 9 && Math.abs(x) < 0.5, q)), wire: new Batch(S, wireGeo(), new THREE.MeshStandardMaterial({ color: 0x55504a, metalness: 0.85, roughness: 0.55 }), BIG ? 280 : 160, { low: wireGeo(120, 20), sg: wireGeo(120, 0), dist: 20 }), hedgehog: new Batch(S, hedgehogGeo(), rust, 90), logs: new Batch(S, logWallGeo(), bark, 90), hesco: new Batch(S, hescoGeo(), hes, 90),
       mg: LB(30, mgG), supply: new Batch(S, crate.geo, crate.mat, 120, { low: crateLow, sg: crateLow, dist: 11 }),
       stump: new Batch(S, cyl(0.17, 0.24, 0.9, 7, 0, 0.35, 0), bark, 200),
     };
-    this.treeB = [[11, 0], [23, 0], [31, 0], [5, 1], [17, 1]].map(([s, b]) => new Batch(S, treeGeo(s, b), bark, BIG ? 160 : 90, { low: treeGeo(s, b, true), dist: 34 })); this.bark = bark;
+    this.treeB = [[11, 0], [23, 0], [31, 0], [5, 1], [17, 1]].map(([s, b]) => new Batch(S, treeGeo(s, b), bark, BIG ? 260 : 170, { low: treeGeo(s, b, true), sg: treeGeo(s, b), dist: 34 })); this.bark = bark;
     const fl = this.floreM = new THREE.MeshStandardMaterial({ map: A.tex.flore, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1, color: 0xd8d4c8 }); fl.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); };
-    for (const g of [sapin(3, 9), sapin(8, 7), feuillu(4)]) this.treeB.push(new Batch(S, g, fl, BIG ? 190 : 110)); this.shrubB = [buisson(2, 2, 5), buisson(5, 3, 6), buisson(9, 3, 4)].map(g => new Batch(S, g, fl, BIG ? 420 : 240, { shadow: false })); this.shrubs = []; this.batiBatches(worldUV);
+    for (const [g, low] of [[sapin(3, 9), sapin(3, 6)], [sapin(8, 7), sapin(8, 5)], [feuillu(4), feuillu(4)]]) this.treeB.push(new Batch(S, g, fl, BIG ? 900 : 560, { low, sg: low, dist: 42 })); this.shrubB = [buisson(2, 2, 5), buisson(5, 3, 6), buisson(9, 3, 4)].map(g => new Batch(S, g, fl, BIG ? 760 : 460, { shadow: false, low: g, dist: 40 })); this.shrubs = []; this.batiBatches(worldUV);
     const pole = mergeGeometries([cyl(0.1, 0.14, 7.5, 7, 0, 3.4, 0), box(1.7, 0.12, 0.12, 0, 6.5, 0), cyl(0.04, 0.04, 0.2, 5, 0.7, 6.65, 0), cyl(0.04, 0.04, 0.2, 5, -0.7, 6.65, 0)]); this.poleB = new Batch(S, pole, surf('old_planks_02', { color: 0x8a8078 }), 24);
     // Fantômes des ouvrages détruits
     this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0.24, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
@@ -257,21 +279,24 @@ export class World {
 
   // ---------- Fortifications ----------
   addFort(type, x, z, yaw, o = {}) {
-    const D = FORTS[type], f = { type, D, x, z, yaw, y: o.y ?? this.fortY(x, z, yaw, type), team: o.team ?? -1, hp: D.hp, alive: true, boxes: [], q: yawQ(yaw), prog: 1 };
+    const D = FORTS[type]; if (this.sd && !G.nav && o.y === undefined && this.fit(x, z, yaw, ...emprise(D)).gap > 0.3) { // à la génération : sol trop accidenté, on glisse vers une place plus saine
+      let best = null, bg = 1e9; for (let k = 0; k < 40; k++) { const a = k * 2.4, r = 0.35 + k * 0.09, u = x + Math.cos(a) * r, v = z + Math.sin(a) * r, g = this.fit(u, v, yaw, ...emprise(D)).gap + r * 0.05; if (g < bg && this.sdAt(u, v) > Math.max(...emprise(D)) * 0.6 + 0.3 && !this.forts.some(q => hyp(q.x - u, q.z - v) < 1.9)) { bg = g; best = [u, v]; } } if (best) [x, z] = best; if (bg > 0.55) return null; }
+    const p = o.y === undefined ? this.fit(x, z, yaw, ...emprise(D)) : o, f = { type, D, x, z, yaw, y: p.y, kx: p.kx || 0, kz: p.kz || 0, team: o.team ?? -1, hp: D.hp, alive: true, boxes: [], q: yawQ(yaw), prog: 1 };
     f.hurt = (b, dmg, p) => this.hurtFort(f, dmg, p); this.raise(f); this.forts.push(f); if (o.built) { f.prog = 0.05; this.scaleFort(f); G.fx.splashDust(V(x, f.y + 0.3, z), 0.6, 4); } return f;
   }
-  fortY(x, z, yaw, type) { const T = G.terrain, c = Math.cos(yaw), s = Math.sin(yaw), w = FORTS[type].boxes[0][3] * 0.8; const a = T.height(x, z), b = T.height(x + c * w, z - s * w), d = T.height(x - c * w, z + s * w); return Math.min(a, (a + b + d) / 3, Math.min(b, d) + 0.25) - 0.03; }
+  /** Place d'un ouvrage : il reste droit, sa base épouse la pente. */
+  fortM(f, k = 1) { return pente(f.x, f.y, f.z, f.yaw, 1, k, 1, f.kx, f.kz); }
   raise(f) {
     f.alive = true; f.hp = f.D.hp; f.stage = 0; const c = Math.cos(f.yaw), s = Math.sin(f.yaw);
-    f.boxes = f.D.boxes.map(([x, y, z, hx, hy, hz]) => this.addBox({ x: f.x + x * c + z * s, y: f.y + y, z: f.z - x * s + z * c, hx, hy, hz, yaw: f.yaw, hp: f.D.hp, mat: f.D.mat, owner: f, solid: !f.D.wire, wire: f.D.wire, see: f.D.wire || f.D.see, crush: f.D.crush }));
-    if (f.type === 'supply') this.supplies.push(f); f.i = this.bt[f.type].add(V(f.x, f.y, f.z), f.q, ONE, f.type === 'supply' ? 1 : rand(0.82, 1.05));
+    f.boxes = f.D.boxes.map(([x, y, z, hx, hy, hz]) => this.addBox({ x: f.x + x * c + z * s, y: f.y + y + f.kx * x + f.kz * z, z: f.z - x * s + z * c, hx, hy, hz, yaw: f.yaw, hp: f.D.hp, mat: f.D.mat, owner: f, solid: !f.D.wire, wire: f.D.wire, see: f.D.wire || f.D.see, crush: f.D.crush }));
+    if (f.type === 'supply') this.supplies.push(f); f.i = this.bt[f.type].add(this.fortM(f), f.type === 'supply' ? 1 : rand(0.82, 1.05));
     if (f.type === 'mg') G.onEmplacement?.(f); if (f.type === 'mortar') { f.shells = 12; f.n = 0; f.user = null; f.cool = 0; this.mortars.push(f); }
   }
-  scaleFort(f) { const k = Math.max(0.08, f.prog); this.bt[f.stage && f.type === 'bags' ? 'bags2' : f.type].set(f.i, V(f.x, f.y, f.z), f.q, V(1, k, 1)); }
+  scaleFort(f) { const k = Math.max(0.08, f.prog); this.bt[f.stage && f.type === 'bags' ? 'bags2' : f.type].put(f.i, this.fortM(f, k)); }
   hurtFort(f, dmg, p) {
     if (!f.alive) return; f.hp -= dmg;
     if (f.hp <= 0) { this.killFort(f); return; }
-    if (f.type === 'bags' && !f.stage && f.hp < f.D.hp * 0.5) { f.stage = 1; this.bt.bags.remove(f.i); f.i = this.bt.bags2.add(V(f.x, f.y, f.z), f.q, V(1, 1, 1), 0.9); for (const b of f.boxes) this.delBox(b); f.boxes = [this.addBox({ x: f.x, y: f.y + 0.28, z: f.z, hx: 1.05, hy: 0.29, hz: 0.32, yaw: f.yaw, hp: 150, mat: 'bag', owner: f })]; G.fx.debris('bag', V(f.x, f.y + 0.7, f.z), 6, 3.5, 0.16); }
+    if (f.type === 'bags' && !f.stage && f.hp < f.D.hp * 0.5) { f.stage = 1; this.bt.bags.remove(f.i); f.i = this.bt.bags2.add(this.fortM(f), 0.9); for (const b of f.boxes) this.delBox(b); f.boxes = [this.addBox({ x: f.x, y: f.y + 0.28, z: f.z, hx: 1.05, hy: 0.29, hz: 0.32, yaw: f.yaw, hp: 150, mat: 'bag', owner: f })]; G.fx.debris('bag', V(f.x, f.y + 0.7, f.z), 6, 3.5, 0.16); }
   }
   killFort(f, silent) {
     if (!f.alive) return; f.alive = false; for (const b of f.boxes) this.delBox(b); f.boxes = [];
@@ -283,10 +308,11 @@ export class World {
   /** Avance la reconstruction d'un ouvrage détruit. Renvoie true si terminé. */
   rebuild(f, dt, team) {
     f.prog += dt / f.D.time; if (f.prog < 1) return false; const i = this.ghosts.indexOf(f); if (i >= 0) this.ghosts.splice(i, 1); if (f.ghost) { this.scene.remove(f.ghost); f.ghost = null; }
-    f.y = this.fortY(f.x, f.z, f.yaw, f.type); f.team = team; f.prog = 0.05; this.raise(f); this.forts.push(f); this.scaleFort(f); return true;
+    this.sit(f); f.team = team; f.prog = 0.05; this.raise(f); this.forts.push(f); this.scaleFort(f); return true;
   }
+  sit(f) { const p = this.fit(f.x, f.z, f.yaw, ...emprise(f.D)); f.y = p.y; f.kx = p.kx; f.kz = p.kz; return f; }
   ghostMesh(type) { const geo = type === 'supply' ? (this.supG ||= box(1, 0.5, 0.56, 0, 0.25, 0)) : this.bt[type].m.geometry; return new THREE.Mesh(geo, this.ghostMat); }
-  showGhosts(p) { for (const f of this.ghosts) { const n = p && hyp(f.x - p.x, f.z - p.z) < 26; if (n && !f.ghost) { f.ghost = this.ghostMesh(f.type); f.ghost.position.set(f.x, this.fortY(f.x, f.z, f.yaw, f.type), f.z); f.ghost.quaternion.copy(f.q); this.scene.add(f.ghost); } else if (!n && f.ghost) { this.scene.remove(f.ghost); f.ghost = null; } } }
+  showGhosts(p) { for (const f of this.ghosts) { const n = p && hyp(f.x - p.x, f.z - p.z) < 26; if (n && !f.ghost) { f.ghost = this.ghostMesh(f.type); f.ghost.matrixAutoUpdate = false; f.ghost.matrix.copy(this.fortM(this.sit(f))); this.scene.add(f.ghost); } else if (!n && f.ghost) { this.scene.remove(f.ghost); f.ghost = null; } } }
   /** Emplacement libre pour un ouvrage ? */
   canPlace(type, x, z, yaw) {
     if (Math.abs(x) > PLAY_X || Math.abs(z) > PLAY_Z) return false; const [, , , hx, , hz] = FORTS[type].boxes[0], T = G.terrain, y = T.height(x, z), c = Math.cos(yaw), s = Math.sin(yaw); let ok = true;
@@ -297,25 +323,32 @@ export class World {
 
   // ---------- Habillage ----------
   dressTrenches(r) {
-    const T = G.terrain, B = this.bt.plank;
-    for (const t of this.trenches) for (let i = 0; i + 1 < t.p.length; i++) {
-      const [ax, az] = t.p[i], [bx, bz] = t.p[i + 1], L = hyp(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, yaw = Math.atan2(-tz, tx);
-      const edge = (x, z, sd, o) => this.trenchEdge(x + tx * o - tz * sd * 1.6, z + tz * o + tx * sd * 1.6) && !this.inPit(x + tx * o - tz * sd * 1.9, z + tz * o + tx * sd * 1.9);
-      for (const sd of [1, -1]) for (let a = 1; a < L - 0.3; a += 2.04) { // rondins surtout, vieilles planches par endroits
-        const x = ax + tx * a, z = az + tz * a, b = Terrain.base(x, z), px = x - tz * sd * 1.02, pz = z + tx * sd * 1.02, yw = Math.atan2(tz * sd, -tx * sd), ok = edge(x, z, sd, 0) && edge(x, z, sd, 0.85) && edge(x, z, sd, -0.85);
-        if (ok && r() < 0.74) this.prop(this.bt.lining, V(px, b - 1.97 + r() * 0.1, pz), yawQ(yw + (r() - 0.5) * 0.04).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -0.06 + (r() - 0.5) * 0.05)), V(1, 0.96 + r() * 0.1, 1), 0.62 + r() * 0.42);
-        else for (const o of [-0.51, 0.51]) if (edge(x, z, sd, o) && r() < 0.9) this.prop(B, V(px + tx * o, b - 0.95 + r() * 0.06, pz + tz * o), yawQ(yaw + (r() - 0.5) * 0.05).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), sd * 0.05 + (r() - 0.5) * 0.07)), V(1.0, 1.75 + r() * 0.3, 0.05), 0.34 + r() * 0.34);
-      }
-      for (let a = 0.5; a < L; a += 1.02) {
-        const x = ax + tx * a, z = az + tz * a;
-        if (r() < 0.86) { const y = T.height(x, z), y2 = T.height(x + tx * 0.5, z + tz * 0.5); this.prop(B, V(x, y + 0.035, z), yawQ(yaw).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.atan2(y2 - y, 0.5) + (r() - 0.5) * 0.04)), V(0.94, 0.05, 1.05), 0.5 + r() * 0.28); }
-      }
-      if (t.s) for (let a = 1.1; a < L - 0.6; a += 2.2) { const x = ax + tx * a, z = az + tz * a, sg = -tz * t.s > 0 ? 1 : -1; const k = r(), ya = yaw + (sg > 0 ? 0 : Math.PI); if (r() < 0.84) this.addFort(k < 0.13 ? 'slit' : k < 0.55 ? 'parapet' : 'bags', x - tz * sg * 2.15, z + tx * sg * 2.15, ya); if (r() < 0.22 && !this.inPit(x + tz * sg * 2.15, z - tx * sg * 2.15, 1)) this.addFort('bags', x + tz * sg * 2.15, z - tx * sg * 2.15, yaw); }
+    const T = G.terrain, B = this.bt.plank, L1 = this.bt.lining, Q = this.bt.rondin;
+    // Emplacement des abris couverts : rien d'autre ne s'y pose
+    const abris = []; for (const [wx, wz] of [[-42, 40], [-42, 20], [-72, 40], [-72, -40], [-42, -50], [-42, 70], [-42, -22], ...(BIG ? [[-42, 104], [-42, 128], [-42, -104], [-42, -134], [-72, 104], [-72, -126]] : [])]) for (const s of [1, -1]) { let best = 8, a = null; for (const t of this.trenches) for (let i = 0; i + 1 < t.p.length; i++) { const [ax, az] = t.p[i], [cx, cz] = t.p[i + 1], q = segDist(wx * s, wz * s, ax, az, cx, cz); if (q.d < best) { best = q.d; const k = clamp(q.t, 0.35, 0.65); a = { x: lerp(ax, cx, k), z: lerp(az, cz, k), yaw: Math.atan2(-(cz - az), cx - ax) }; } } if (!a || this.inPit(a.x, a.z, 3)) continue; const c = Math.cos(a.yaw), n = Math.sin(a.yaw); let ok = true; for (const u of [-2, 0, 2]) for (const v of [-1.7, 1.7]) if (this.sdAt(a.x + u * c + v * n, a.z - u * n + v * c) < 0.25) ok = false; if (ok) abris.push(a); }
+    const sous = (x, z, m) => abris.some(a => { const dx = x - a.x, dz = z - a.z, c = Math.cos(a.yaw), s = Math.sin(a.yaw); return Math.abs(dx * c - dz * s) < 2.1 + m && Math.abs(dx * s + dz * c) < 2.6; });
+    // Boisage : des panneaux bout à bout le long du contour réel, un poteau à chaque angle
+    for (const C of this.contours()) { const n = C.length, nr = []; for (let i = 0; i < n; i++) { const [ax, az] = C[i], [bx, bz] = C[(i + 1) % n], L = hyp(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2, g = (k) => this.sdAt(mx - tz * k, mz + tx * k), sg = g(0.6) < g(-0.6) ? 1 : -1; nr.push([-tz * sg, tx * sg, tx, tz, L]); }
+      for (let i = 0; i < n; i++) {
+        const [ax, az] = C[i], [nx, nz, tx, tz, L] = nr[i], m = nr[(i + n - 1) % n], pit = this.inPit(ax + nx * 0.5, az + nz * 0.5, 0.2), tn = k => pit ? new THREE.Color(k * 0.9, k * 0.7, k * 0.5) : k, yaw = Math.atan2(nx, nz), c = Math.cos(yaw), s = Math.sin(yaw), dir = tx * c - tz * s > 0 ? 1 : -1;
+        const sol = (x, z) => [T.height(x + nx * 0.6, z + nz * 0.6), T.height(x - nx * 0.55, z - nz * 0.55)], k = Math.max(1, Math.round(L / 2.1)), l = L / k, logs = r() < 0.76 && L > 0.7;
+        { const px = nx + m[0], pz = nz + m[1], q = hyp(px, pz) || 1, x = ax + px / q * 0.17, z = az + pz / q * 0.17, f = T.height(x + px / q * 0.45, z + pz / q * 0.45), g = T.height(ax - px / q * 0.55, az - pz / q * 0.55), H = g - f; if (H > 0.6 && Math.acos(clamp(nx * m[0] + nz * m[1], -1, 1)) > 0.12) this.prop(Q, V(x, f + H / 2 + 0.06, z), new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 1.5708), V(H + 0.2, 0.68, 0.68), tn(0.5 + r() * 0.25)); }
+        for (let j = 0; j < k; j++) { const a = (j + 0.5) * l, x = ax + tx * a, z = az + tz * a, [f0, g0] = sol(x - tx * l * 0.45, z - tz * l * 0.45), [f1, g1] = sol(x + tx * l * 0.45, z + tz * l * 0.45), H = (g0 + g1 - f0 - f1) / 2, kx = clamp((f1 - f0) / (l * 0.9) * dir, -0.6, 0.6), f = (f0 + f1) / 2; if (Math.min(g0 - f0, g1 - f1) < 0.5) continue;
+          if (logs) this.prop(L1, pente(x + nx * 0.15, f - 0.06, z + nz * 0.15, yaw, l / 2.1 * 1.01, (H + 0.12) / 1.86, 1, kx), tn(0.62 + r() * 0.42));
+          else { const w = Math.max(1, Math.round(l / 0.5)), q = l / w; for (let u = 0; u < w; u++) { const o = ((u + 0.5) * q - l / 2) * dir, h = H + 0.06 + r() * 0.14; this.prop(B, pente(x + nx * 0.1 + c * o, f - 0.05 + h / 2 + kx * o, z + nz * 0.1 - s * o, yaw, q * 0.97, h, 0.05, kx), tn(0.36 + r() * 0.34)); } if (l > 0.6) this.prop(B, pente(x + nx * 0.155, f + H * 0.72, z + nz * 0.155, yaw, l, 0.11, 0.06, kx), tn(0.4 + r() * 0.2)); } } } }
+    // Caillebotis, banquettes de tir et parapets
+    const pris = []; for (const t of this.trenches) for (let i = 0; i + 1 < t.p.length; i++) {
+      const [ax, az] = t.p[i], [bx, bz] = t.p[i + 1], L = hyp(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, yaw = Math.atan2(-tz, tx), sg = -tz * t.s > 0 ? 1 : -1, ox = -tz * sg, oz = tx * sg; let ban = false;
+      if (t.s && r() < 0.72) for (const a of [L / 2 - 1.05, L / 2 + 1.05]) { const x = ax + tx * a + ox * 0.56, z = az + tz * a + oz * 0.56; if (this.inPit(x, z, 0.5) || [-1, 0, 1].some(k => this.sdAt(ax + tx * (a + k) + ox * 1.75, az + tz * (a + k) + oz * 1.75) < 0.2)) continue; ban = true; const p = this.fit(x, z, yaw, 0.95, 0.2), y = p.y + 0.44, M = []; for (const o of [-0.13, 0.13]) M.push([B, pente(x + ox * o, y, z + oz * o, yaw, 2.02, 0.055, 0.25, p.kx), 0.5 + r() * 0.3]); M.push([B, pente(x - ox * 0.22, y - 0.24, z - oz * 0.22, yaw, 2, 0.44, 0.045, p.kx), 0.36 + r() * 0.2]); this.banquette(x, y - 0.22, z, 1.01, 0.25, 0.26, yaw, M); }
+      const n = Math.floor((L - 0.7) / 1.03), de = ban ? -0.2 : 0; for (let k = 0; k < n; k++) { const a = L / 2 + (k - (n - 1) / 2) * 1.03, x = ax + tx * a + ox * de, z = az + tz * a + oz * de; if (r() > 0.92 || pris.some(p => hyp(p[0] - x, p[1] - z) < 1.02)) continue; const p = this.fit(x, z, yaw, 0.46, 0.4); if (p.gap > 0.25) continue; pris.push([x, z]); this.prop(B, pente(x, p.m + 0.02, z, yaw, 0.95, 0.05, 1 - (ban ? 0.1 : 0), p.kx, p.kz), 0.5 + r() * 0.28); }
+      if (t.s) for (let a = 1.1; a < L - 0.6; a += 2.14) { const libre = (x, z) => !sous(x, z, 1) && [-1, 0, 1].every(k => this.sdAt(x + tx * k, z + tz * k) > 0.35) && !this.forts.some(f => hyp(f.x - x, f.z - z) < 2), k = r(), x = ax + tx * a, z = az + tz * a; if (r() < 0.86 && libre(x + ox * 1.95, z + oz * 1.95)) this.addFort(k < 0.13 ? 'slit' : k < 0.55 ? 'parapet' : 'bags', x + ox * 1.95, z + oz * 1.95, yaw + (sg > 0 ? 0 : Math.PI)); if (r() < 0.22 && !this.inPit(x - ox * 2, z - oz * 2, 1) && libre(x - ox * 1.95, z - oz * 1.95)) this.addFort('bags', x - ox * 1.95, z - oz * 1.95, yaw); }
     }
-    // Abris couverts
-    const cover = (x, z) => { let best = 1e9, bx, bz, yaw = 0; for (const t of this.trenches) for (let i = 0; i + 1 < t.p.length; i++) { const [ax, az] = t.p[i], [cx, cz] = t.p[i + 1], q = segDist(x, z, ax, az, cx, cz); if (q.d < best) { best = q.d; const k = clamp(q.t, 0.3, 0.7); bx = lerp(ax, cx, k); bz = lerp(az, cz, k); yaw = Math.atan2(-(cz - az), cx - ax); } } if (best > 8) return;
-      if (this.inPit(bx, bz, 3)) return; const y = Terrain.base(bx, bz) + 0.42, parts = []; for (let i = 0; i < 13; i++) parts.push([this.bt.rondin, V(bx + Math.cos(yaw) * (i - 6) * 0.29, y + (i & 1) * 0.02, bz - Math.sin(yaw) * (i - 6) * 0.29), yawQ(yaw + Math.PI / 2), V(4.1 + r() * 0.4, 1, 1), 0.6 + r() * 0.3]); this.roof(bx, y, bz, 1.9, 0.16, 2.1, yaw, 720, parts); };
-    for (const [x, z] of [[-42, 40], [-42, 20], [-72, 40], [-72, -40], [-42, -50], [-42, 70], [-42, -22], ...(BIG ? [[-42, 104], [-42, 128], [-42, -104], [-42, -134], [-72, 104], [-72, -126]] : [])]) { cover(x, z); cover(-x, -z); }
+    // Abris couverts : rondins posés d'un talus à l'autre
+    for (const { x, z, yaw } of abris) { const c = Math.cos(yaw), s = Math.sin(yaw), h = (u, v) => T.height(x + u * c + v * s, z - u * s + v * c), K = [[-1.8, -1.55], [1.8, -1.55], [-1.8, 1.55], [1.8, 1.55], [0, -1.55], [0, 1.55]].map(([u, v]) => [u, v, h(u, v)]), kx = (K[1][2] + K[3][2] - K[0][2] - K[2][2]) / 7.2, kz = (K[2][2] + K[3][2] - K[0][2] - K[1][2]) / 6.2, y = Math.max(...K.map(([u, v, q]) => q - u * kx - v * kz)) + 0.1, parts = []; for (let i = 0; i < 14; i++) { const u = (i - 6.5) * 0.285; parts.push([Q, pente(x + u * c, y + u * kx + (i & 1) * 0.02, z - u * s, yaw - Math.PI / 2, 4.1 + r() * 0.4, 1, 1, kz), 0.6 + r() * 0.3]); } this.roof(x, y, z, 1.95, 0.16, 2.1, yaw, 720, parts); }
+  }
+  /** Marche de tir en bois, au pied de la paroi côté ennemi. */
+  banquette(x, y, z, hx, hy, hz, yaw, parts) {
+    const O = { hurt: (b, d) => { b.hp -= d; if (b.hp > 0 || !b.alive) return; this.delBox(b); for (const q of b.parts) q.B.remove(q.i); G.fx.debris('wood', V(x, y, z), 5, 3, 0.2); } }, b = this.addBox({ x, y, z, hx, hy, hz, yaw, hp: 260, mat: 'wood', owner: O }); b.marche = true; b.parts = parts.map(([B, ...a]) => ({ B, a, i: B.add(...a) })); this.covers.push(b);
   }
   /** Toit ou couverture d'un seul tenant : une boîte, plusieurs pièces. */
   roof(x, y, z, hx, hy, hz, yaw, hp, parts) {
@@ -328,8 +361,8 @@ export class World {
     const T = G.terrain, want = [[-42, 54], [-42, 13], [-42, -30], [-42, -66], [-72, 22], [-72, 52], [-72, -24], [-72, -52], ...(BIG ? [[-42, 112], [-42, 138], [-42, -108], [-42, -140], [-72, 130], [-72, -106]] : [])];
     for (const s of [1, -1]) for (const [wx, wz] of want) {
       let best = null; for (const t of this.trenches) { if (!t.s) continue; for (let i = 0; i + 1 < t.p.length; i++) { const [ax, az] = t.p[i], [bx, bz] = t.p[i + 1], q = segDist(wx * s, wz * s, ax, az, bx, bz); if (q.d > 16) continue; const L = hyp(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, sg = tz * t.s > 0 ? 1 : -1, nx = -tz * sg, nz = tx * sg; for (const k of [0.5, 0.4, 0.6]) { const x = lerp(ax, bx, k), z = lerp(az, bz, k), d = hyp(x - wx * s, z - wz * s); if (best && d > best.d) continue; let ok = true; for (let l = 2.6; l < 8 && ok; l += 1) for (let a = -4; a <= 4; a += 1) { const px = x + nx * l + tx * a, pz = z + nz * l + tz * a; if (this.trenchMask[(Math.floor(pz) + HALF) * WORLD + Math.floor(px) + HALF]) ok = false; } const cx = x + nx * 4.5, cz = z + nz * 4.5; if (this.buildings.some(b => hyp(b.cx - cx, b.cz - cz) < b.R + 4) || this.pits.some(p => hyp(p.x - cx, p.z - cz) < 12) || Math.abs(cz - roadZ(cx)) < 8) ok = false; if (ok) best = { d, x0: x, z0: z, x: cx, z: cz, nx, nz, tx, tz }; } } }
-      if (!best) continue; const p = best; p.y = Terrain.base(p.x, p.z); p.f = p.y - 2.12; p.yaw = Math.atan2(-p.tz, p.tx); this.pits.push(p);
-      T.each(p.x - 7, p.z - 7, p.x + 7, p.z + 7, (x, z, o) => { const dx = x - p.x0, dz = z - p.z0, l = dx * p.nx + dz * p.nz, a = Math.abs(dx * p.tx + dz * p.tz), room = Math.max(a - 2.05, 2.75 - l, l - 6.3), hall = Math.max(a - 0.8, -l, l - 3); const q = Math.min(room, hall), m = o * 4; if (q > 0.7) { if (Math.max(a - 2.05, 2.75 - l, l - 6.3) < 2.6 && l > 1.5) { T.h[o] = Math.max(T.h[o], p.y - 0.02); T.mix[m + 2] *= 0.4; } return; } const k = 1 - smooth(0, 0.62, q); T.h[o] = Math.min(T.h[o], lerp(Math.max(p.y, T.h[o]), p.f, k)); T.mix[m] = Math.max(T.mix[m], 190 * k); T.mix[m + 1] = 60; T.mix[m + 2] = 0; if (q < 0.1) this.trenchMask[(Math.floor(z) + HALF) * WORLD + Math.floor(x) + HALF] = 1; });
+      if (!best) continue; const p = best; p.y = Terrain.base(p.x, p.z); p.f = p.y - 2.05; p.yaw = Math.atan2(-p.tz, p.tx); this.pits.push(p);
+      T.each(p.x - 7, p.z - 7, p.x + 7, p.z + 7, (x, z, o) => { const dx = x - p.x0, dz = z - p.z0, l = dx * p.nx + dz * p.nz, a = Math.abs(dx * p.tx + dz * p.tz), room = Math.max(a - 2.05, 2.75 - l, l - 6.3), hall = Math.max(a - 0.8, -l, l - 3); const q = Math.min(room, hall) - 0.3, m = o * 4; if (q >= 0) { if (q < this.sd[o]) this.sd[o] = q; if (this.sd[o] < 0) return; if (Math.max(a - 2.05, 2.75 - l, l - 6.3) < 2.6 && l > 1.5) { T.h[o] = Math.max(T.h[o], p.y - 0.02); T.mix[m + 2] *= 0.4; } return; } this.sd[o] = Math.min(this.sd[o], q); T.h[o] = lerp(Terrain.base(x, z) - CREUX, p.f, smooth(0.9, 2.6, l)); T.mix[m] = Math.max(T.mix[m], 190); T.mix[m + 1] = 60; T.mix[m + 2] = 0; if (q < -0.1) this.trenchMask[(Math.floor(z) + HALF) * WORLD + Math.floor(x) + HALF] = 1; });
     }
   }
   inPit(x, z, e = 0) { return this.pits.some(p => { const dx = x - p.x0, dz = z - p.z0, l = dx * p.nx + dz * p.nz, a = Math.abs(dx * p.tx + dz * p.tz); return l > 0 && (a < 1 + e && l < 3 || a < 2.3 + e && l > 2.4 - e && l < 6.6 + e); }); }
@@ -340,20 +373,22 @@ export class World {
       for (let i = 0; i < 17; i++) parts.push([B.rondin, at((i - 8) * 0.29, 4.5, top + (i & 1) * 0.02), yawQ(yn + Math.PI / 2), V(4.3 + r() * 0.3, 1, 1), warm(0.5 + r() * 0.2)]);
       parts.push([B.butte, at(0, 4.75, top + 0.02), yawQ(yn), V(2.95, 0.72, 2.55), 0.9]); for (const a of [-1.5, 0.6]) parts.push([B.bags2, at(a + r() * 0.3, 2.62, top + 0.14), yawQ(yn + (r() - 0.5) * 0.1), V(0.95, 0.9, 1), 0.8]);
       this.roof(p.x0 + p.nx * 4.5, top, p.z0 + p.nz * 4.5, 2.1, 0.17, 2.45, yn + Math.PI / 2, 1600, parts);
-      const put = (b, ...a) => this.prop(B[b], ...a), y = p.f - 0.04; for (const a of [-1.03, 1.03]) put('lining', at(a, 6.25, y), yawQ(yn + Math.PI), V(1, 1.1, 1), warm(0.55)); for (const l of [3.7, 5.35]) { put('lining', at(-1.98, l, y), yawQ(Math.atan2(p.tx, p.tz)), V(0.84, 1.1, 1), warm(0.5)); put('lining', at(1.98, l, y), yawQ(Math.atan2(-p.tx, -p.tz)), V(0.84, 1.1, 1), warm(0.5)); } for (const s of [-1, 1]) put('lining', at(s * 1.5, 2.78, y), yawQ(yn), V(0.52, 1.1, 1), warm(0.5));
+      const put = (b, ...a) => this.prop(B[b], ...a);
       put('rondin', at(0, 2.5, p.y - 0.06), yawQ(p.yaw), V(2.5, 1.05, 1.05), 0.8); for (const s of [-1, 1]) put('rondin', at(s * 0.95, 2.5, p.y - 1.05), new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 1.5708), V(2.15, 0.9, 0.9), 0.75);
       put('lampe', at(-1.2, 5.6, p.y - 0.26), yawQ(0), ONE, 1); for (let l = 3; l < 6; l += 1.02) put('plank', at(0, l, p.f + 0.03), yawQ(p.yaw), V(2.4, 0.05, 0.9), warm(0.55));
       for (const [n, a, l, s, H] of [['old_bed_frame', 1.35, 5.2, 0.9, null], ['painted_wooden_table', -1.3, 5.5, 0.62, null], ['wooden_military_crate', -1.5, 3.5, 0.9, [0.55, 0.22, 0.26, 120, 'wood']], ['ammo_box', 1.5, 3.3, 1.4, null], ['barrel_stove', 0.2, 5.9, 0.8, null]]) if (r() < 0.8) { const q = at(a, l, 0); this.put(n, q.x, q.z, s, 0, 0, H, undefined, n === 'old_bed_frame' ? yn : p.yaw); }
     }
   }
-  trenchEdge(x, z) { return G.terrain.height(x, z) > Terrain.base(x, z) - 0.7; }
-  prop(B, ...a) { this.props.push({ i: B.add(...a), B, a, x: a[0].x, z: a[0].z }); }
+  prop(B, ...a) { const M = a[0].isMatrix4 ? a[0].elements : null; this.props.push({ i: B.add(...a), B, a, x: M ? M[12] : a[0].x, z: M ? M[14] : a[0].z, r: B === this.bt.lining ? 0.7 : 0.15 }); }
 
   plant(r) {
     const T = G.terrain, ok = (x, z, R) => { if (inBase(0, x, z, 3) || inBase(1, x, z, 3)) return false; if (Math.abs(z - roadZ(x)) < R + 2.5) return false; for (const b of this.buildings) if (hyp(b.cx - x, b.cz - z) < b.R + R + 0.6) return false; if (this.inPit(x, z, 2)) return false; for (const t of this.trenches) for (let i = 0; i + 1 < t.p.length; i++) if (segDist(x, z, ...t.p[i], ...t.p[i + 1]).d < R + 2) return false; return true; };
     for (let i = 0; i < (BIG ? 400 : 230); i++) { const cl = r() < (BIG ? 0.35 : 0.6), k = (r() * 6) | 0, x = cl ? [-92, 92, -56, 56, -28, 30][k] + r.range(-11, 11) : r.range(-116, 116), z = cl ? [50, -50, -52, 50, 72, -70][k] + r.range(-16, 16) : r.range(-PLAY_Z - 4, PLAY_Z + 4); if (!ok(x, z, 0.4) || (Math.abs(x) < 60 && r() < 0.35)) continue; const front = Math.abs(x) < 50, v = front ? (r() < 0.65 ? 3 + ((r() * 2) | 0) : (r() * 3) | 0) : r() < 0.42 ? 5 + ((r() * 3) | 0) : (r() * 3) | 0; this.addTree(this.treeB[v], x, z, r() * 6.28, 0.8 + r() * 0.7, 0.21, 4); }
+    const seul = (x, z, d) => !this.trees.some(t => hyp(t.x - x, t.z - z) < d);
+    // Lisières : une forêt épaisse ferme la carte au nord et au sud, hors de la zone de combat
+    for (const s of [1, -1]) for (let k = 0; k < (BIG ? 400 : 330); k++) { const u = r(), z = s * (PLAY_Z + 2.5 + u * u * (HALF - PLAY_Z - 5)), x = r.range(-HALF + 3, HALF - 3); if (!seul(x, z, 2.6)) continue; const v = r() < 0.8 ? 5 + ((r() * 2) | 0) : r() < 0.6 ? 7 : (r() * 3) | 0; this.addTree(this.treeB[v], x, z, r() * 6.28, 0.85 + r() * 0.65, 0.2, 4); if (r() < 0.3) this.addShrub((r() * 3) | 0, x + r.range(-2, 2), z + r.range(-2, 2), r() * 6.28, 0.7 + r() * 0.6); }
     // Bosquets des hauteurs et broussailles : deux à deux, pour que chaque camp ait les mêmes couverts
-    for (const [x0, z0, R, n] of [[-88, 66, 13, 16], [-91, -67, 14, 18], [-60, 88, 10, 8], [-29, -74, 9, 7], [-31, 49, 8, 6], [-108, 50, 10, 10], ...(BIG ? [[-92, 120, 14, 18], [-94, -112, 15, 18], [-32, 92, 8, 7], [-30, -130, 10, 9], [-62, 148, 10, 9], [-104, 88, 12, 12]] : [])]) for (let i = 0; i < n; i++) { const a = r() * 6.28, q = R * Math.sqrt(r()), x = x0 + Math.cos(a) * q, z = z0 + Math.sin(a) * q, v = r() < 0.72 ? 5 + ((r() * 2) | 0) : r() < 0.5 ? 7 : (r() * 3) | 0, y = r() * 6.28, k = 0.75 + r() * 0.6; if (Math.abs(z) < PLAY_Z + 4) for (const s of [1, -1]) if (ok(x * s, z * s, 0.5)) this.addTree(this.treeB[v], x * s, z * s, y, k, 0.2, 4); }
+    for (const [x0, z0, R, n] of [[-88, 66, 13, 16], [-91, -67, 14, 18], [-60, 88, 10, 8], [-29, -74, 9, 7], [-31, 49, 8, 6], [-108, 50, 10, 10], ...(BIG ? [[-92, 120, 14, 18], [-94, -112, 15, 18], [-32, 92, 8, 7], [-30, -130, 10, 9], [-62, 148, 10, 9], [-104, 88, 12, 12], ...[[-100, 106, 15, 30], [-102, -94, 15, 30], [-56, 108, 11, 18], [-57, -108, 11, 18], [-17, 130, 13, 24], [-19, -126, 13, 22], [-84, 140, 14, 24], [-86, -140, 14, 24]]] : []), ...FORETS]) for (let i = 0; i < n; i++) { const a = r() * 6.28, q = R * Math.sqrt(r()), x = x0 + Math.cos(a) * q, z = z0 + Math.sin(a) * q, v = r() < 0.72 ? 5 + ((r() * 2) | 0) : r() < 0.5 ? 7 : (r() * 3) | 0, y = r() * 6.28, k = 0.75 + r() * 0.6; if (Math.abs(z) < PLAY_Z + 4 && Math.abs(x) < 120) for (const s of [1, -1]) if (ok(x * s, z * s, 0.5) && seul(x * s, z * s, 2.3)) this.addTree(this.treeB[v], x * s, z * s, y, k, 0.2, 4); }
     for (let i = 0; i < (BIG ? 560 : 310); i++) { const x = r.range(-117, -3), z = r.range(-PLAY_Z - 3, PLAY_Z + 3), v = fbm(x * 0.06 + 3, z * 0.06, 2) + r() * 0.3, w = r() < 0.45 ? 2 : (r() * 2) | 0, k = 0.65 + r() * 0.6, y = r() * 6.28; if (v < 0.02) continue; for (const s of [1, -1]) if (ok(x * s, z * s, 0.1)) this.addShrub(w, x * s, z * s, y, k); }
     for (let x = -110; x <= 110; x += 20) if (r() < 0.9 && Math.abs(x) < 85) this.addTree(this.poleB, x, roadZ(x) + 5.6, r.range(-0.2, 0.2) + 1.57, 1, 0.16, 6, r.range(-0.13, 0.13));
     // Barbelés et hérissons du no man's land
@@ -362,9 +397,9 @@ export class World {
       for (const [x, z] of [[-46.8, 26], [-76, 20], [-98, 14], ...(BIG ? [[-47, 112], [-47, -112], [-77, 100], [-77, -100]] : [])]) this.addFort('supply', x * s, z * s, r() * 6); this.addFort('mg', -37.2 * s, 13 * s, s * 1.57); this.addFort('mg', -37 * s, -41 * s, s * 1.57); if (BIG) for (const z of [122, -122]) this.addFort('mg', -37.4 * s, z * s, s * 1.57); for (const [x, z] of [[-80, 30], ...(BIG ? [[-80, 110], [-80, -110]] : [])]) if (!this.inPit(x * s, z * s, 2)) this.addFort('mortar', x * s, z * s, s * 1.57); }
     for (const [x, z, y] of [[-9, 7, 0.4], [8, -7.4, 0.1], [-6, -7.8, -0.2], [11, 7.8, 0.1], [2, 7.2, 1.57], [17, 6.6, 0.8]]) this.addFort('bags', x, z, y); this.addFort('logs', -11, -6.6, 0.2); this.addFort('logs', 13.5, 8, 0.1); this.addFort('hedgehog', 3, -6.2, 0.4); this.addFort('hedgehog', -4, 6.6, 1.4);
   }
-  addShrub(v, x, z, yaw, k) { const B = this.shrubB[v], b = { B, x, z, on: true, a: [V(x, G.terrain.height(x, z) - 0.06, z), yawQ(yaw), V(k, k * 1.05, k), 0.72 + (Math.abs(Math.sin(x * 7 + z)) * 0.3)] }; b.i = B.add(...b.a); this.shrubs.push(b); }
+  addShrub(v, x, z, yaw, k) { const B = this.shrubB[v], b = { B, x, z, on: true, a: [V(x, Math.min(...[[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].map(([a, b]) => G.terrain.height(x + a * k, z + b * k))) - 0.03, z), yawQ(yaw), V(k, k * 1.05, k), 0.72 + (Math.abs(Math.sin(x * 7 + z)) * 0.3)] }; b.i = B.add(...b.a); this.shrubs.push(b); }
   addTree(B, x, z, yaw, s, rad, h, tilt = 0) {
-    const y = G.terrain.height(x, z) - 0.1, q = yawQ(yaw); if (tilt) q.multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), tilt)); const t = { B, x, y, z, s, q, alive: true, hp: 130, a: [V(x, y, z), q, V(s, s, s), rand(0.7, 1)] }; t.i = B.add(...t.a); t.box = this.addBox({ x, y: y + h * s / 2, z, hx: rad * s, hy: h * s / 2, hz: rad * s, hp: 130, mat: 'wood', owner: t, see: true, crush: 2 }); t.hurt = (b, d, p) => { t.hp -= d; if (t.hp <= 0) this.fell(t, p); }; this.trees.push(t); return t;
+    const R = rad * s + 0.08, y = Math.min(...[[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]].map(([a, b]) => G.terrain.height(x + a, z + b))) - 0.07, q = yawQ(yaw); if (tilt) q.multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), tilt)); const t = { B, x, y, z, s, q, alive: true, hp: 130, a: [V(x, y, z), q, V(s, s, s), rand(0.7, 1)] }; t.i = B.add(...t.a); t.box = this.addBox({ x, y: y + h * s / 2, z, hx: rad * s, hy: h * s / 2, hz: rad * s, hp: 130, mat: 'wood', owner: t, see: true, crush: 2 }); t.hurt = (b, d, p) => { t.hp -= d; if (t.hp <= 0) this.fell(t, p); }; this.trees.push(t); return t;
   }
   fell(t, p) {
     if (!t.alive) return; t.alive = false; for (const c of this.cables) if (c.a === t || c.b === t) c.m.visible = false; this.delBox(t.box); t.B.remove(t.i); t.stump = this.bt.stump.add(V(t.x, t.y, t.z), t.q, V(t.s, t.s * rand(0.6, 1.3), t.s)); const d = p ? V(t.x - p.x, 0, t.z - p.z).normalize() : V(rand(-1, 1), 0, rand(-1, 1)).normalize();
@@ -373,10 +408,10 @@ export class World {
 
   scatter(r) {
     const T = G.terrain, kits = {}, put = this.put = (n, x, z, s, rx = 0, yo = 0, H = null, tint = n.startsWith('painted') ? new THREE.Color(0.42, 0.36, 0.3) : undefined, yw) => {
-      const kit = (kits[n] ||= fuse(A.models[n]).map(({ geo, mat }) => { const low = coarse(geo); return new Batch(this.scene, geo, mat, BIG ? 110 : 60, { low, sg: low, dist: n === 'covered_car' ? 22 : n === 'rock_09' ? 30 : 11 }); })), y = T.height(x, z), e = new THREE.Euler(rx, yw ?? r() * 6.28, rx ? 0 : (r() - 0.5) * 0.1), q = new THREE.Quaternion().setFromEuler(e), p = { x, z, yo, y: y + yo }, sc = V(s, s, s), col = tint === undefined ? 1 : new THREE.Color(tint);
-      p.move = y2 => { p.y = y2 + yo; kit.forEach((b, k) => b.set(p.i[k], V(x, p.y, z), q, sc)); }; const place = () => { p.on = true; p.i = kit.map(b => b.add(V(x, p.y, z), q, sc, col)); }; place(); p.y0 = y;
+      const kit = (kits[n] ||= fuse(A.models[n]).map(({ geo, mat }) => { const low = coarse(geo); return new Batch(this.scene, geo, mat, BIG ? 110 : 60, { low, sg: low, dist: n === 'covered_car' ? 22 : n === 'rock_09' ? 30 : 11 }); })), ang = yw ?? r() * 6.28, e = new THREE.Euler(rx, ang, rx ? 0 : (r() - 0.5) * 0.06), q0 = new THREE.Quaternion().setFromEuler(e), q = q0.clone(), bb = (kit.bb ||= kit.reduce((a, b) => { const g = b.m.geometry; g.computeBoundingBox(); const { min, max } = g.boundingBox; return [Math.max(a[0], -min.x, max.x), Math.max(a[1], -min.z, max.z)]; }, [0.1, 0.1])), sol = () => { const f = this.fit(x, z, ang, bb[0] * s * 0.85, bb[1] * s * 0.85); if (f.gap > 0.6 || rx) { q.copy(q0); return T.height(x, z); } const c = Math.cos(ang), n = Math.sin(ang); q.setFromUnitVectors(UP, V(-f.kx * c - f.kz * n, 1, f.kx * n - f.kz * c).normalize()).multiply(q0); return f.y + 0.02; }, y = sol(), p = { x, z, yo, y: y + yo }, sc = V(s, s, s), col = tint === undefined ? 1 : new THREE.Color(tint);
+      p.move = y2 => { p.y = (y2 ?? sol()) + yo; kit.forEach((b, k) => b.set(p.i[k], V(x, p.y, z), q, sc)); }; const place = () => { p.on = true; p.i = kit.map(b => b.add(V(x, p.y, z), q, sc, col)); }; place(); p.y0 = y;
       if (H) { const O = { hurt: (b, d) => { b.hp -= d; if (b.hp <= 0 && b.alive) { this.delBox(b); p.on = false; kit.forEach((k, j) => k.remove(p.i[j])); G.fx.debris(b.mat, V(x, y + 0.5, z), 10, 4, 0.18); if (n === 'Barrel_01') { G.combat.explode(V(x, y + 0.5, z), { r: 4.5, dmg: 90, vis: 2.6, crater: 1.3 }); } } } }; p.box = this.addBox({ x, y: y + H[1], z, hx: H[0], hy: H[1], hz: H[2], yaw: e.y, hp: H[3], mat: H[4], owner: O, crush: 1 }); }
-      p.renew = () => { p.y = y + yo; if (p.box) this.revive(p.box); if (p.on) p.move(y); else place(); }; this.props2.push(p);
+      p.renew = () => { p.y = y + yo; if (p.box) this.revive(p.box); p.y = sol() + yo; if (p.on) p.move(); else place(); }; this.props2.push(p);
     };
     for (const s of [1, -1]) { for (let i = 0; i < 3; i++) { put('Barrel_01', s * (-96 + i * 0.9), s * (-17 + (i % 2) * 0.7), 1, 0, 0, [0.28, 0.44, 0.28, 60, 'metal'], 0x6a7058); } for (const [x, z] of [[-78, 28], [-44.6, 33.5], [-46, -37], [-97, 9]]) put('ammo_box', s * x, s * z, 1.5); for (const [x, z] of [[-47, 24], [-90, 14]]) put('metal_jerrycan_green', s * x, s * z, 1); }
     for (const [x, z] of [[6, 9.5], [-7, -7], [19, -6], [-26, 6], [28, -7]]) put('old_tyre', x, z, 1.25, 1.57, 0.07); for (const [x, z] of [[-24, 6.3], [25, -6.8], [-12, 7.6], [6.5, -7.2], [18.5, 7.8]]) put('concrete_road_barrier_02', x, z, 1.05, 0, 0, [0.78, 0.55, 0.2, 700, 'concrete']); put('Barrel_01', 10.5, 9, 1, 0, 0, [0.28, 0.44, 0.28, 60, 'metal'], 0x8a5a48); put('Barrel_01', -8.5, -8.6, 1, 0, 0, [0.28, 0.44, 0.28, 60, 'metal'], 0x5a6470);
@@ -405,7 +440,7 @@ export class World {
     m.onBeforeCompile = s => { s.uniforms.wt = this.windU; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat ww=instanceMatrix[3][0]*.35+instanceMatrix[3][2]*.22; transformed.x+=(sin(wt*1.9+ww)*.09+sin(wt*4.7+ww*3.)*.03)*position.y;'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); };
     const gc = WORLD / 64; for (let cz = -gc; cz < gc; cz++) for (let cx = -gc; cx < gc; cx++) {
       const L = []; for (let i = 0; i < 1500; i++) { const x = (cx + r()) * 32, z = (cz + r()) * 32, k = T.mixAt(x, z, 2); if (r() > (k - 0.45) * 2.4 || T.mixAt(x, z, 0) > 0.4) continue; const s = 0.5 + r() * 0.75; L.push([x, z, s, r() * 6.28]); }
-      if (!L.length) continue; const im = new THREE.InstancedMesh(g, m, L.length); im.receiveShadow = true; L.forEach(([x, z, s, a], i) => { im.setMatrixAt(i, M4.compose(V(x, T.height(x, z) - 0.04, z), yawQ(a), V(s, s * (0.7 + r() * 0.5) * (1 + 1.3 * smooth(0.06, 0.3, fbm(x * 0.07 + 20, z * 0.07, 2))), s))); im.setColorAt(i, new THREE.Color().setScalar(0.7 + r() * 0.5)); }); im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.scene.add(im); this.grass.push({ im, L, cx, cz, L0: [...L], m0: im.instanceMatrix.array.slice() });
+      if (!L.length) continue; const im = new THREE.InstancedMesh(g, m, L.length); im.receiveShadow = true; L.forEach(([x, z, s, a], i) => { im.setMatrixAt(i, M4.compose(V(x, Math.min(T.height(x, z), T.height(x + 0.3 * s, z), T.height(x - 0.3 * s, z), T.height(x, z + 0.3 * s), T.height(x, z - 0.3 * s)) - 0.02, z), yawQ(a), V(s, s * (0.7 + r() * 0.5) * (1 + 1.3 * smooth(0.06, 0.3, fbm(x * 0.07 + 20, z * 0.07, 2))), s))); im.setColorAt(i, new THREE.Color().setScalar(0.7 + r() * 0.5)); }); im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.scene.add(im); this.grass.push({ im, L, cx, cz, L0: [...L], m0: im.instanceMatrix.array.slice() });
     }
     // Rideau d'arbres à l'horizon
     const tm = new THREE.MeshBasicMaterial({ map: A.tex.treeline, alphaTest: 0.25, side: THREE.DoubleSide, fog: false, color: 0x8a94a4 }); for (const [R, h, y, k] of [[215, 15, 1, 2.1], [330, 24, 6, 3]]) { const mt = tm.clone(); mt.color.multiplyScalar(k); const c = new THREE.CylinderGeometry(R, R, h, 48, 1, true), uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Math.round(R / 9)); const q = new THREE.Mesh(c, mt); q.position.y = y + h / 2 - 1; this.scene.add(q); }
@@ -418,14 +453,15 @@ export class World {
   /** Le sol a bougé : on réajuste ou détruit ce qui reposait dessus. */
   onTerrain(x, z, r) {
     const T = G.terrain; this.navTouch(x, z, r + 1);
-    for (let i = this.props.length - 1; i >= 0; i--) { const p = this.props[i]; if (hyp(p.x - x, p.z - z) < r * 0.62) { p.B.remove(p.i); this.props.splice(i, 1); if (Math.random() < 0.35) G.fx.debris('wood', V(p.x, T.height(p.x, p.z) + 0.5, p.z), 1, 5, 0.22); } }
-    for (const f of [...this.forts]) if (hyp(f.x - x, f.z - z) < r + 1.2) { const y = this.fortY(f.x, f.z, f.yaw, f.type); if (Math.abs(y - f.y) > 0.9) this.killFort(f); else if (Math.abs(y - f.y) > 0.02) { const d = y - f.y; f.y = y; for (const b of f.boxes) b.y += d; this.scaleFort(f); } }
+    for (let i = this.props.length - 1; i >= 0; i--) { const p = this.props[i]; if (hyp(p.x - x, p.z - z) < r * 0.62 + p.r) { p.B.remove(p.i); this.props.splice(i, 1); if (Math.random() < 0.35) G.fx.debris('wood', V(p.x, T.height(p.x, p.z) + 0.5, p.z), 1, 5, 0.22); } }
+    for (const f of [...this.forts]) if (hyp(f.x - x, f.z - z) < r + 1.2) { const p = this.fit(f.x, f.z, f.yaw, ...emprise(f.D)), y = p.y; if (Math.abs(y - f.y) > 0.9 || p.gap > 0.95) this.killFort(f); else if (Math.abs(y - f.y) + Math.abs(p.kx - f.kx) + Math.abs(p.kz - f.kz) > 0.02) { const d = y - f.y; f.y = y; f.kx = p.kx; f.kz = p.kz; for (const b of f.boxes) b.y += d; this.scaleFort(f); } }
+    for (const b of this.covers) if (b.marche && b.alive && hyp(b.x - x, b.z - z) < r * 0.62 + 0.6) b.owner.hurt(b, 1e9);
     for (const t of this.trees) if (t.alive && hyp(t.x - x, t.z - z) < r * 0.8 && Math.abs(T.height(t.x, t.z) - 0.1 - t.y) > 0.7) this.fell(t, { x, z });
     for (const g of this.grass) { if (hyp((g.cx + 0.5) * 32 - x, (g.cz + 0.5) * 32 - z) > r + 24) continue; let ch = false; g.L.forEach((l, i) => { if (l && hyp(l[0] - x, l[1] - z) < r * 0.85) { g.im.setMatrixAt(i, ZERO); g.im.instanceMatrix.addUpdateRange(i * 16, 16); g.L[i] = null; ch = true; } }); if (ch) g.im.instanceMatrix.needsUpdate = true; }
     for (const L of [this.heaps, this.heapsL]) for (const t of L) if (hyp(t.x - x, t.z - z) < r) this.bt.tas.set(t.i, V(t.x, T.height(t.x, t.z) - 0.05, t.z), t.a[1], t.a[2]);
     for (const b of this.shrubs) if (b.on && hyp(b.x - x, b.z - z) < r * 0.8) { b.on = false; b.B.remove(b.i); }
     for (const c of this.clods) if (hyp(c.x - x, c.z - z) < r) this.bt.motte.set(c.i, V(c.x, T.height(c.x, c.z) + 0.03, c.z), c.a[1], c.a[2]);
-    for (const p of this.props2) if (p.on && hyp(p.x - x, p.z - z) < r) p.move(T.height(p.x, p.z));
+    for (const p of this.props2) if (p.on && hyp(p.x - x, p.z - z) < r + 0.5) p.move();
   }
 
   update(dt) {

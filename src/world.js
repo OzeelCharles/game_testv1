@@ -41,7 +41,8 @@ const BAG = [10, 7], BAG_FAR = [6, 4], BAG_SH = [6, 3];
 function bag(r, fin) {
   const g = new THREE.SphereGeometry(1, ...fin), p = g.attributes.position, s = r() * 9;
   for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const q = v => Math.sign(v) * Math.pow(Math.abs(v), 0.55); x = q(x); y = q(y); z = q(z); const n = 1 + 0.07 * Math.sin(x * 5 + s) * Math.cos(z * 6 + s); p.setXYZ(i, x * 0.3 * n, (y * 0.105 - Math.abs(x) * 0.012) * n, z * 0.175 * n); }
-  g.computeVertexNormals(); return g;
+  // Toile de jute : chaque sac a sa teinte, plus sombre au ras du sac voisin
+  g.computeVertexNormals(); const u = g.attributes.uv, a = r(), b = r(), k = 0.72 + r() * 0.42, w = r() * 0.12, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { u.setXY(i, u.getX(i) * 1.6 + a, u.getY(i) * 0.5 + b); const q = k * (0.62 + 0.38 * sat(0.5 + p.getY(i) * 5.5)); c[i * 3] = q; c[i * 3 + 1] = q * (1 - w * 0.5); c[i * 3 + 2] = q * (1 - w); } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
 }
 function bagWall(len, rows, depth, seed, gap, fin = BAG) {
   const r = rng(seed), out = [], n = Math.round(len / 0.54);
@@ -62,7 +63,7 @@ function hedgehogGeo() {
   o.push(xf(beam(), 0, 0.66, 0, 0.62, 0, 0.78), xf(beam(), 0, 0.66, 0, 0.62, 2.09, 0.78), xf(beam(), 0, 0.66, 0, 0.62, 4.18, 0.78)); return mergeGeometries(o);
 }
 function logWallGeo() { const r = rng(4), o = []; for (let i = 0; i < 9; i++) o.push(cyl(0.12, 0.13, 2.1 + r() * 0.25, 7, (i - 4) * 0.235, 1, (r() - 0.5) * 0.05, 0, r() * 6, (r() - 0.5) * 0.04)); o.push(cyl(0.07, 0.07, 2.1, 6, 0, 0.6, -0.17, 0, 0, 1.57), cyl(0.07, 0.07, 2.1, 6, 0, 1.6, -0.17, 0, 0, 1.57), cyl(0.07, 0.07, 1.9, 6, 0.6, 0.8, -0.6, 0.62, 0, 0), cyl(0.07, 0.07, 1.9, 6, -0.6, 0.8, -0.6, 0.62, 0, 0)); return mergeGeometries(o); }
-function hescoGeo() { const g = new THREE.BoxGeometry(1.5, 1.45, 1.2, 6, 5, 4), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), b = 1 + 0.07 * Math.cos(y * 2) + 0.02 * Math.sin(x * 9 + z * 7 + y * 5); p.setXYZ(i, x * b, y + 0.72 + (y > 0.7 ? 0.09 * Math.cos(x * 1.8) * Math.cos(z * 2) : 0), z * b); } g.computeVertexNormals(); return g; }
+function hescoGeo() { const g = new THREE.BoxGeometry(1.5, 1.45, 1.2, 12, 6, 10), p = g.attributes.position, nn = g.attributes.normal, u = g.attributes.uv, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const top = nn.getY(i) > 0.5, k = top ? 0.42 : 0.66 + 0.4 * (p.getY(i) / 1.45 + 0.5); c.set(top ? [k, k * 0.8, k * 0.6] : [k, k, k], i * 3); u.setXY(i, u.getX(i) * 1.5, u.getY(i) * 1.5); } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), b = 1 + 0.06 * Math.cos(y * 2) + 0.025 * Math.cos((Math.abs(x) > 0.74 ? z : x) * 10.5) + 0.018 * Math.sin(x * 9 + z * 7 + y * 5); p.setXYZ(i, x * b, y + 0.72 + (y > 0.7 ? 0.1 * Math.cos(x * 1.8) * Math.cos(z * 2) + 0.03 * Math.sin(x * 13 + z * 9) : 0), z * b); } g.computeVertexNormals(); return g; }
 
 /** far : branches à trois pans, pour les arbres lointains ; même silhouette. */
 function treeGeo(seed, broken, far) {
@@ -70,7 +71,7 @@ function treeGeo(seed, broken, far) {
   const br = (p, d, l, t, lv) => {
     const e = p.clone().addScaledVector(d, l), g = new THREE.CylinderGeometry(t * 0.7, t, l, far ? (lv ? 3 : 6) : lv > 2 ? 4 : lv > 0 ? 5 : 8, 1, lv > 2 || (far && lv > 0)); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * l * 0.5);
     g.applyMatrix4(new THREE.Matrix4().compose(p.clone().lerp(e, 0.5), new THREE.Quaternion().setFromUnitVectors(UP, d), V(1, 1, 1))); out.push(g);
-    if (lv >= 5 || t < 0.009) return; if (broken && lv > 0 && r() < 0.6) return; const n = lv ? 2 + (r() < 0.45) : 1;
+    if (lv >= (far ? 5 : 6) || t < (far ? 0.009 : 0.0055)) return; if (broken && lv > 0 && r() < 0.6) return; const n = lv > 4 ? 2 : lv ? 2 + (r() < 0.45) : 1;
     for (let i = 0; i < n; i++) { const nd = d.clone().add(V(r() - 0.5, r() * 0.35 - 0.05, r() - 0.5).multiplyScalar(lv ? 1.25 : 0.24)).normalize(); br(e, nd, l * (0.62 + r() * 0.25), t * (lv ? 0.57 : 0.8), lv + 1); }
     if (lv === 0 || lv === 1) for (let i = 0; i < 3; i++) { const q = p.clone().lerp(e, 0.4 + r() * 0.55); br(q, V(r() - 0.5, 0.25 + r() * 0.3, r() - 0.5).normalize(), l * 0.55, t * 0.36, 3); }
   };
@@ -265,10 +266,10 @@ export class World {
 
   // ---------- Lots d'instances ----------
   batches() {
-    const S = this.scene, bx = new THREE.BoxGeometry(1, 1, 1), bagM = new THREE.MeshStandardMaterial({ map: A.tex.burlap, normalMap: A.tex.burlapN, roughness: 1, color: 0xb5a88c }), bark = surf('bark_brown_02', { color: 0x9a8f84 }), rust = surf('rusty_metal_02', { metalness: 0.7, color: 0x8a7a70 });
+    const S = this.scene, bx = new THREE.BoxGeometry(1, 1, 1), bagM = new THREE.MeshStandardMaterial({ map: A.tex.hessian_230_diff, normalMap: A.tex.hessian_230_nor, roughness: 1, vertexColors: true, color: 0xf0dcb8 }), bark = surf('bark_brown_02', { color: 0x9a8f84 }), rust = surf('rusty_metal_02', { metalness: 0.7, color: 0x8a7a70 });
     const lod = (f, dist = 24) => [f(BAG), { low: f(BAG_FAR), sg: f(BAG_SH), dist }], mgG = q => mergeGeometries([xf(bagWall(2.1, 5, 2, 21, null, q), 0, 0, 0.55), xf(bagWall(1.2, 5, 2, 22, null, q), -0.95, 0, -0.25, 0, 1.57, 0), xf(bagWall(1.2, 5, 2, 23, null, q), 0.95, 0, -0.25, 0, 1.57, 0)]), LB = (cap, f) => { const [g, o] = lod(f); return new Batch(S, g, bagM, cap, o); };
     const crate = fuse((() => { const m = A.models.old_military_crate.clone(); m.position.set(0.62, 0, 0); m.scale.setScalar(1.25); const g = new THREE.Group(); g.add(m); return g; })(), o => /_a$/.test(o.name))[0];
-    const hes = bagM.clone(); hes.color.set(0x9a9078);
+    const hes = new THREE.MeshStandardMaterial({ map: A.tex.hesco, normalMap: A.tex.burlapN, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.95, vertexColors: true, color: 0xd8ccb0 });
     const crateLow = coarse(crate.geo);
     this.bt = {
       wall: new Batch(S, bx, worldUV(surf('damaged_plaster'), 0.36, 'broken_brick_wall'), 3600), floor: null, plank: new Batch(S, bx, worldUV(surf('old_planks_02', { color: 0xb0a090 }), 0.55), 3200), roof: new Batch(S, bx, worldUV(surf('roof_slates_02', { color: 0x9a8f88 }), 0.5), 500),
@@ -330,7 +331,8 @@ export class World {
       const [ax, az] = t.p[i], [bx, bz] = t.p[i + 1], L = hyp(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, yaw = Math.atan2(-tz, tx);
       for (let a = 0.5; a < L; a += 1.02) {
         const x = ax + tx * a, z = az + tz * a, b = Terrain.base(x, z);
-        for (const sd of [1, -1]) { if (r() < 0.12) continue; const px = x - tz * sd * 0.98, pz = z + tx * sd * 0.98; if (!this.trenchEdge(px - tz * sd * 0.6, pz + tx * sd * 0.6)) continue; const h = 1.75 + r() * 0.3; this.prop(B, V(px, b - 0.95 + r() * 0.06, pz), yawQ(yaw).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), sd * 0.05 + (r() - 0.5) * 0.05)), V(1.0, h, 0.05), 0.62 + r() * 0.35); }
+        for (const sd of [1, -1]) { if (r() < 0.12) continue; const px = x - tz * sd * 0.98, pz = z + tx * sd * 0.98; if (!this.trenchEdge(px - tz * sd * 0.6, pz + tx * sd * 0.6)) continue; const h = 1.75 + r() * 0.3; this.prop(B, V(px, b - 0.95 + r() * 0.06, pz), yawQ(yaw + (r() - 0.5) * 0.05).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), sd * 0.05 + (r() - 0.5) * 0.07)), V(1.0, h, 0.05), 0.5 + r() * 0.6); }
+        if (r() < 0.3) { const sd = r() < 0.5 ? 1 : -1, px = x - tz * sd * 0.88, pz = z + tx * sd * 0.88; if (this.trenchEdge(px - tz * sd * 0.7, pz + tx * sd * 0.7)) this.prop(B, V(px, b - 0.85, pz), yawQ(yaw).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), sd * 0.06)), V(0.13, 2.3 + r() * 0.35, 0.13), 0.42 + r() * 0.3); } // étais
         if (r() < 0.86) { const y = T.height(x, z), y2 = T.height(x + tx * 0.5, z + tz * 0.5); this.prop(B, V(x, y + 0.035, z), yawQ(yaw).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.atan2(y2 - y, 0.5) + (r() - 0.5) * 0.04)), V(0.94, 0.05, 1.05), 0.5 + r() * 0.28); }
       }
       if (t.s) for (let a = 1.1; a < L - 0.6; a += 2.2) { const x = ax + tx * a, z = az + tz * a, sg = -tz * t.s > 0 ? 1 : -1; if (r() < 0.8) this.addFort(r() < 0.13 ? 'slit' : 'bags', x - tz * sg * 2.15, z + tx * sg * 2.15, yaw); if (r() < 0.22) this.addFort('bags', x + tz * sg * 2.15, z - tx * sg * 2.15, yaw); }
@@ -363,13 +365,28 @@ export class World {
 
   scatter(r) {
     const T = G.terrain, kits = {}, put = (n, x, z, s, rx = 0, yo = 0, H = null, tint) => {
-      const kit = (kits[n] ||= fuse(A.models[n]).map(({ geo, mat }) => { const low = coarse(geo); return new Batch(this.scene, geo, mat, 24, { low, sg: low, dist: 11 }); })), y = T.height(x, z), e = new THREE.Euler(rx, r() * 6.28, rx ? 0 : (r() - 0.5) * 0.1), q = new THREE.Quaternion().setFromEuler(e), p = { x, z, yo, y: y + yo }, sc = V(s, s, s), col = tint === undefined ? 1 : new THREE.Color(tint);
+      const kit = (kits[n] ||= fuse(A.models[n]).map(({ geo, mat }) => { const low = coarse(geo); return new Batch(this.scene, geo, mat, 48, { low, sg: low, dist: n === 'covered_car' ? 22 : n === 'rock_09' ? 30 : 11 }); })), y = T.height(x, z), e = new THREE.Euler(rx, r() * 6.28, rx ? 0 : (r() - 0.5) * 0.1), q = new THREE.Quaternion().setFromEuler(e), p = { x, z, yo, y: y + yo }, sc = V(s, s, s), col = tint === undefined ? 1 : new THREE.Color(tint);
       p.move = y2 => { p.y = y2 + yo; kit.forEach((b, k) => b.set(p.i[k], V(x, p.y, z), q, sc)); }; const place = () => { p.on = true; p.i = kit.map(b => b.add(V(x, p.y, z), q, sc, col)); }; place(); p.y0 = y;
       if (H) { const O = { hurt: (b, d) => { b.hp -= d; if (b.hp <= 0 && b.alive) { this.delBox(b); p.on = false; kit.forEach((k, j) => k.remove(p.i[j])); G.fx.debris(b.mat, V(x, y + 0.5, z), 10, 4, 0.18); if (n === 'Barrel_01') { G.combat.explode(V(x, y + 0.5, z), { r: 4.5, dmg: 90, vis: 2.6, crater: 1.3 }); } } } }; p.box = this.addBox({ x, y: y + H[1], z, hx: H[0], hy: H[1], hz: H[2], yaw: e.y, hp: H[3], mat: H[4], owner: O, crush: 1 }); }
       p.renew = () => { p.y = y + yo; if (p.box) this.revive(p.box); if (p.on) p.move(y); else place(); }; this.props2.push(p);
     };
     for (const s of [1, -1]) { for (let i = 0; i < 3; i++) { put('Barrel_01', s * (-96 + i * 0.9), s * (-17 + (i % 2) * 0.7), 1, 0, 0, [0.28, 0.44, 0.28, 60, 'metal'], 0x6a7058); } for (const [x, z] of [[-78, 28], [-44.6, 33.5], [-46, -37], [-97, 9]]) put('ammo_box', s * x, s * z, 1.5); for (const [x, z] of [[-47, 24], [-90, 14]]) put('metal_jerrycan_green', s * x, s * z, 1); }
     for (const [x, z] of [[6, 9.5], [-7, -7], [19, -6], [-26, 6], [28, -7]]) put('old_tyre', x, z, 1.25, 1.57, 0.07); for (const [x, z] of [[-24, 6.3], [25, -6.8], [-12, 7.6], [6.5, -7.2], [18.5, 7.8]]) put('concrete_road_barrier_02', x, z, 1.05, 0, 0, [0.78, 0.55, 0.2, 700, 'concrete']); put('Barrel_01', 10.5, 9, 1, 0, 0, [0.28, 0.44, 0.28, 60, 'metal'], 0x8a5a48); put('Barrel_01', -8.5, -8.6, 1, 0, 0, [0.28, 0.44, 0.28, 60, 'metal'], 0x5a6470);
+    this.cover(r, put);
+  }
+
+  /** Couverts et débris du no man's land, posés deux à deux pour que chaque camp trouve le même terrain. */
+  cover(r, put) {
+    const free = (x, z, R) => { if (Math.abs(z - roadZ(x)) < R + 3.4) return false; for (const b of this.buildings) if (hyp(b.cx - x, b.cz - z) < 8.5) return false; for (const t of this.trenches) for (let i = 0; i + 1 < t.p.length; i++) if (segDist(x, z, ...t.p[i], ...t.p[i + 1]).d < R + 2.2) return false; let ok = true; this.near(x, z, R + 0.6, b => { if (hyp(b.x - x, b.z - z) < R + Math.max(b.hx, b.hz)) ok = false; }); return ok; };
+    const pair = (n, x0, x1, z0, z1, R, f) => { for (let i = 0, k = 0; i < n && k < n * 14; k++) { const x = r.range(x0, x1), z = r.range(z0, z1); if (!free(x, z, R) || !free(-x, -z, R)) continue; i++; f(x, z); f(-x, -z); } };
+    for (const s of [1, -1]) { for (const [x, z] of [[-28.5, -10.2], [-56, 2.6], [-24, 40]]) put('covered_car', s * x, s * z, 1.12, 0, -0.12, [0.98, 0.72, 2.3, 520, 'metal'], 0x9a8f80); for (const [x, z] of [[-79, 25.6], [-47.5, -40], [-88, -15]]) put('wooden_military_crate', s * x, s * z, 1.1, 0, 0, [0.68, 0.25, 0.3, 120, 'wood']);
+      for (const [x, z] of [[-10.5, 9.8], [-27, -14.5]]) for (let i = 0; i < 6; i++) put('cement_bag', s * x + ((i % 3) - 1) * 0.5, s * z + (i > 2 ? 0.12 : 0), 1.15, 0, i > 2 ? 0.19 : 0); }
+    pair(9, -30, -3, -88, -34, 1.6, (x, z) => put('rock_09', x, z, 16 + r() * 7, 0, -0.1, [0.65, 0.42, 1.0, 1500, 'concrete'], 0xb0a698)); pair(7, -30, -3, 38, 90, 1.6, (x, z) => put('rock_09', x, z, 16 + r() * 7, 0, -0.1, [0.65, 0.42, 1.0, 1500, 'concrete'], 0xb0a698));
+    pair(9, -66, -6, -88, 88, 0.8, (x, z) => put('tree_stump_01', x, z, 0.8 + r() * 0.4, 0, 0.06)); pair(13, -96, -4, -90, 90, 0.8, (x, z) => put('dry_branches_medium_01', x, z, 1.2 + r() * 0.9, 0, 0));
+    // Appuis de fortune : de quoi traverser par bonds d'une tranchée à l'autre
+    for (const s of [1, -1]) for (const [t, x, z, a] of [['bags', -24, 52, 1.57], ['logs', -15, 60, 1.5], ['bags', -8, 47, 1.7], ['bags', -23, -47, 1.5], ['hesco', -15, -56, 1.57], ['bags', -9, -44, 1.4], ['bags', -24, 74, 1.6], ['logs', -10, 80, 1.6], ['bags', -20, -76, 1.57], ['bags', -57, 38, 1.57], ['hesco', -58, 16, 1.57], ['bags', -57, -48, 1.57], ['logs', -58, -22, 1.57]]) if (free(s * x, s * z, 0.7)) this.addFort(t, s * x, s * z, a + (s < 0 ? Math.PI : 0));
+    // L'église est plus près de A que de C (47 m contre 54) et l'approche de C plus nue : couverts en plus de ce côté seulement
+    for (const [t, x, z, a] of [['hesco', 14, -4, 1.9], ['logs', 18, -12, 1.8], ['hesco', 23, -19, 1.9], ['bags', 20, -25, 1.7], ['hesco', 27, -27, 1.75], ['logs', 26, -11, 1.9], ['bags', 15, -18, 1.8], ['hesco', 30.5, -19, 1.8], ['hesco', 29, -37, 1.57], ['logs', 22, -33, 1.6]]) if (free(x, z, 0.5)) this.addFort(t, x, z, a + Math.PI);
   }
 
   grow(r) {
@@ -381,7 +398,7 @@ export class World {
       if (!L.length) continue; const im = new THREE.InstancedMesh(g, m, L.length); im.receiveShadow = true; L.forEach(([x, z, s, a], i) => { im.setMatrixAt(i, M4.compose(V(x, T.height(x, z) - 0.04, z), yawQ(a), V(s, s * (0.7 + r() * 0.5), s))); im.setColorAt(i, new THREE.Color().setScalar(0.7 + r() * 0.5)); }); im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.scene.add(im); this.grass.push({ im, L, cx, cz, L0: [...L], m0: im.instanceMatrix.array.slice() });
     }
     // Rideau d'arbres à l'horizon
-    const tm = new THREE.MeshBasicMaterial({ map: A.tex.treeline, alphaTest: 0.25, side: THREE.DoubleSide, color: 0x6a625a }); for (const [R, h, y] of [[215, 15, 1], [330, 24, 6]]) { const c = new THREE.CylinderGeometry(R, R, h, 48, 1, true), uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Math.round(R / 9)); const q = new THREE.Mesh(c, tm); q.position.y = y + h / 2 - 1; this.scene.add(q); }
+    const tm = new THREE.MeshBasicMaterial({ map: A.tex.treeline, alphaTest: 0.25, side: THREE.DoubleSide, fog: false, color: 0x8a94a4 }); for (const [R, h, y, k] of [[215, 15, 1, 2.1], [330, 24, 6, 3]]) { const mt = tm.clone(); mt.color.multiplyScalar(k); const c = new THREE.CylinderGeometry(R, R, h, 48, 1, true), uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Math.round(R / 9)); const q = new THREE.Mesh(c, mt); q.position.y = y + h / 2 - 1; this.scene.add(q); }
   }
   setGrass(k) { for (const g of this.grass) g.im.count = Math.floor(g.L.length * k); }
 

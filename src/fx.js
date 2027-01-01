@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { A } from './assets.js';
 import { caster } from './mesh.js';
+import { FOG } from './render.js';
 import { G, V, rand, clamp, lerp, settings, smooth, pick } from './core.js';
 
 const MAXP = 3600, MAXD = 420, MAXDEC = 260;
@@ -29,8 +30,8 @@ export class FX {
           if(vM.y>=4.){ float r=vM.y>=5.?dot(vQ,vQ):vQ.x*vQ.x; a=exp(-r*4.)*vC.a*(vM.y>=5.?1.-smoothstep(.7,1.,r):smoothstep(1.,.3,abs(vQ.y))); col=vC.rgb; }
           else { vec4 t=texture2D(tP,vU); a=t.r*vC.a; soft=clamp((z-my)/max(vM.w,.01),0.,1.)*smoothstep(.15,1.1,my); a*=soft;
             float li=t.g; vec3 lit=vC.rgb*(vec3(.40,.42,.47)+vec3(1.25,.86,.56)*li*li*1.35); col=mix(lit,vC.rgb*(.4+1.5*t.r*li),vM.z); }
-          vec3 wd=(vec4(vV,0.)*viewMatrix).xyz; float L=length(wd); float f=1.-exp(-pow(L*.0068,1.25)); float s=pow(max(dot(wd/L,vec3(${sd.x.toFixed(4)},${(sd.y * 0.4).toFixed(4)},${sd.z.toFixed(4)})),0.),7.);
-          if(vM.z<.5) col=mix(col,mix(vec3(${f.r},${f.g},${f.b}),vec3(${s.r},${s.g},${s.b}),s*.75),f);
+          vec3 wd=(vec4(vV,0.)*viewMatrix).xyz; float L=length(wd); float f=1.-exp(-pow(L*${FOG.d},1.25)); float s=pow(max(dot(wd/L,vec3(${sd.x.toFixed(4)},${(sd.y * 0.4).toFixed(4)},${sd.z.toFixed(4)})),0.),7.);
+          if(vM.z<.5) col=mix(col,mix(vec3(${f.r},${f.g},${f.b}),vec3(${s.r},${s.g},${s.b}),s*${FOG.sun}),f);
           gl_FragColor=vec4(col*a,a*(1.-vM.z)); }`,
       depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide,
     });

@@ -160,10 +160,10 @@ export class Terrain {
         vec3 tnU=n; gN=normalize(nw*max(n.z,.15)+vec3(n.x,0.,-n.y)*1.25);
         if(wS>.01){ vec3 an=abs(nw); vec2 su=an.x>an.z?vec2(vW.z,-vW.y):vec2(vW.x,-vW.y); vec3 c2=vec3(0),n2=vec3(0),a2=vec3(0); gX=an.x>an.z?vec2(wx.z,-wx.y):vec2(wx.x,-wx.y); gY=an.x>an.z?vec2(wy.z,-wy.y):vec2(wy.x,-wy.y); layer(1.,3.,su*.4,.4,c2,n2,a2);
           vec3 t=an.x>an.z?vec3(0,0,1):vec3(1,0,0); gN=normalize(mix(gN,normalize(nw*n2.z+t*n2.x*1.2+vec3(0,1,0)*n2.y*1.2),wS)); c+=c2*vec3(.50,.52,.55)*wS; a+=a2*wS; }
-        c*=mix(.72,1.12,big)*mix(.86,1.08,mid); c*=mix(vec3(1.34,1.06,.76),vec3(1.12,1.04,.8),wG); c=mix(c,vec3(dot(c,vec3(.33))),.08); c=mix(c,c*vec3(.62,.6,.6),scorch*(1.-rub));
+        c*=mix(.72,1.12,big)*mix(.86,1.08,mid); c*=mix(vec3(1.2,1.04,.82),vec3(1.12,1.04,.8),wG); c=mix(c,vec3(dot(c,vec3(.33))),mix(.16,.68,wG)); c=mix(c,c*vec3(.62,.6,.6),scorch*(1.-rub));
         float wet=clamp(vMix.y*1.25+(big-.5)*.7+(mid-.5)*.45,0.,1.); gPud=smoothstep(.72,.88,wet)*smoothstep(.965,.99,nw.y)*(1.-rub);
         c*=mix(1.,.55,wet*.8); c=mix(c,vec3(.03,.022,.014),gPud*.84);
-        gRough=clamp(mix(a.g*1.02,a.g*.62,wet),.2,1.); gRough=mix(gRough,.045,gPud); gN=normalize(mix(gN,normalize(vec3(0,1,0)+vec3(fine-.5,0,mid-.5)*.02),gPud));
+        gRough=clamp(mix(a.g*1.05,a.g*.84,wet),.46,1.); gRough=mix(gRough,.045,gPud); gN=normalize(mix(gN,normalize(vec3(0,1,0)+vec3(fine-.5,0,mid-.5)*.02),gPud));
         diffuseColor.rgb=c*mix(1.,a.r,.75);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gRough;')
         .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);');

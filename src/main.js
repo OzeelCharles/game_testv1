@@ -7,12 +7,12 @@ import { FX } from './fx.js';
 import { AudioSys } from './audio.js';
 import { Terrain } from './terrain.js';
 import { World } from './world.js';
-import { Combat, CLASSES, buildGun, buildGunFar, W } from './weapons.js';
-import { fuse, caster } from './mesh.js';
-import { Soldier } from './soldier.js';
+import { Combat, CLASSES, buildGun, buildGunFar, makeTool, W } from './weapons.js';
+import { Batch, fuse, caster } from './mesh.js';
+import { bodyGeometry, Soldier } from './soldier.js';
 import { Vehicle, buildVehicle, VT } from './vehicle.js';
 import { Nav, Bot } from './bot.js';
-import { Player, input, bindInput, Drone, makeTool } from './player.js';
+import { Player, input, bindInput, Drone } from './player.js';
 import { HUD, wname } from './hud.js';
 
 const $ = id => document.getElementById(id), canvas = $('view');
@@ -31,8 +31,10 @@ G.onEmplacementLost = f => { R.scene.remove(f.gun); const i = G.emplacements.ind
 G.onKill = (v, by, w, head) => {
   if (G.state === 'end') return; G.tickets[v.team]--; G.hud.kill(v, by, w, head); if (by && by !== v && by.team !== v.team) { by.k++; by.score += head ? 125 : 100; if (by === G.player.s) { G.player.streak++; G.hud.feat(head ? 'Tir en pleine tête' : 'Ennemi éliminé', head ? 125 : 100); if (G.player.streak === 3) G.hud.feat('Série de 3', 0); if (G.player.streak === 5) G.hud.feat('Inarrêtable', 0); } }
   for (const id in v.hitters) { const a = G.soldiers[id]; if (a && a !== by && v.hitters[id] > 25) { a.score += 40; if (a === G.player.s) G.hud.feat('Assistance', 40); } }
-  if (v === G.player.s && G.state === 'play') { const d = $('death'); d.children[1].textContent = by && by !== v ? by.name : 'La guerre'; d.children[1].style.color = by ? TEAM[by.team].color : ''; d.children[2].textContent = wname(w) + (by && by !== v ? ` · ${Math.round(by.pos.distanceTo(v.pos))} m · ${Math.max(0, Math.round(by.hp))} PV restants` : ''); d.hidden = false; G.player.deadT = 0; }
+  if (v === G.player.s && G.state === 'play') { const d = $('death'); d.children[1].textContent = by && by !== v ? by.name : 'La guerre'; d.children[1].style.color = by ? TEAM[by.team].color : ''; d.children[2].textContent = wname(w) + (by && by !== v ? ` · ${Math.round(by.pos.distanceTo(v.pos))} m · ${Math.max(0, Math.round(by.hp))} PV restants` : ''); d.hidden = false; G.player.deadT = 0; G.player.skip = false; }
 };
+/** Un camarade relevé rend son ticket au camp. */
+G.onRevive = (v, by) => { G.tickets[v.team] = Math.min(G.maxTickets, G.tickets[v.team] + 1); if (by) { by.score += 75; by.rezN = (by.rezN || 0) + 1; if (by === G.player.s) G.hud.feat('Camarade réanimé', 75); } G.rezN = (G.rezN || 0) + 1; if (v === G.player.s) { $('death').hidden = true; G.player.revived(); G.hud.feat(`Relevé par ${by?.name || 'un camarade'}`, 0); } };
 G.onVehicleKill = (v, by) => { if (by && by.team !== v.team) { by.score += 200; if (by === G.player.s) G.hud.feat(v.name + ' détruit', 200); } };
 
 // ---------- Drapeaux ----------
@@ -44,7 +46,7 @@ function makeFlags() {
 function setFlags() { G.flags.forEach((f, i) => { f.owner = [0, -1, 1][i]; f.cap = [1, 0, -1][i]; }); }
 function updateFlags(dt) {
   fu.value = G.time; for (const f of G.flags) {
-    f.n = [0, 0]; for (const s of G.soldiers) if (s.alive && hyp(s.pos.x - f.x, s.pos.z - f.z) < f.r) f.n[s.team]++; const d = f.n[0] - f.n[1], was = f.owner; f.contest = f.n[0] > 0 && f.n[1] > 0 || (f.owner >= 0 && f.n[1 - f.owner] > 0);
+    f.n = [0, 0]; f.thr = [0, 0]; for (const s of G.soldiers) if (s.alive) { const q = hyp(s.pos.x - f.x, s.pos.z - f.z); if (q < f.r) f.n[s.team]++; if (q < 26) f.thr[s.team]++; } const d = f.n[0] - f.n[1], was = f.owner; f.contest = f.n[0] > 0 && f.n[1] > 0 || (f.owner >= 0 && f.n[1 - f.owner] > 0);
     if (d && !(f.n[0] && f.n[1] && Math.abs(d) < 2)) f.cap = clamp(f.cap + Math.sign(d) * dt * (0.07 + 0.028 * Math.min(4, Math.abs(d))), -1, 1); if (f.owner === 0 && f.cap <= 0 || f.owner === 1 && f.cap >= 0) f.owner = -1; if (f.cap >= 1) f.owner = 0; if (f.cap <= -1) f.owner = 1;
     if (f.owner !== was) { if (f.owner >= 0) { for (const s of G.soldiers) if (s.team === f.owner && s.alive && hyp(s.pos.x - f.x, s.pos.z - f.z) < f.r) { s.caps++; s.score += 200; if (s === G.player.s) G.hud.feat('Secteur capturé', 200); } if (G.state === 'play') { G.hud.note(f.name, f.owner === 0 ? 'Secteur pris !' : "L'ennemi a pris le secteur"); G.audio.ui(f.owner === 0 ? 'flag' : 'alert', 0.7); } } else if (was === 0 && G.state === 'play') { G.hud.note(f.name, 'Nous perdons le secteur !'); G.audio.ui('alert', 0.5); } }
     const c = f.owner < 0 ? 0xcfc8b8 : TEAM[f.owner].hex; f.cloth.material.color.lerp(new THREE.Color(c), 1 - Math.exp(-dt * 3)); f.cloth.position.y = damp(f.cloth.position.y, f.y + 1.6 + 3.8 * Math.max(0.12, Math.abs(f.cap)), 3, dt); f.cloth.rotation.y = -0.25 + Math.sin(G.time * 0.3) * 0.15;
@@ -53,10 +55,14 @@ function updateFlags(dt) {
 }
 
 // ---------- Réapparition ----------
+/** Un secteur n'accueille plus de renforts dès que l'ennemi y met le pied ou l'approche à plusieurs. */
+const open = (f, team) => !f.n[1 - team] && !(f.thr?.[1 - team] > 1);
 function spawnPoint(team, at) {
-  const f = at && at !== 'base' ? G.flags.find(q => q.id === at && q.owner === team && !q.n[1 - team]) : null, sx = team ? 1 : -1; for (let i = 0; i < 60; i++) { let x, z; if (f) { const a = rand(6.28), r = rand(4, 13); x = f.x + Math.cos(a) * r + sx * 4; z = f.z + Math.sin(a) * r; } else { x = sx * rand(97, 112); z = rand(-24, 24); } const o = G.nav.cell(x, z); if (G.nav.c[o] <= 0 || G.nav.c[o] > 5 || G.soldiers.some(s => s.alive && s.pos.x !== 0 && hyp(s.pos.x - x, s.pos.z - z) < (s.team === team ? 1.4 : 14))) continue; let b = false; G.world.near(x, z, 0.5, q => { if (q.solid && q.y - q.hy < G.terrain.height(x, z) + 1.7 && q.y + q.hy > G.terrain.height(x, z) + 0.3) { const dx = x - q.x, dz = z - q.z; if (Math.abs(dx * q.c - dz * q.s) < q.hx + 0.4 && Math.abs(dx * q.s + dz * q.c) < q.hz + 0.4) b = true; } }); if (G.vehicles.some(v => v.pos && hyp(v.pos.x - x, v.pos.z - z) < 5)) b = true; if (!b) return [x, z]; } return [sx * 108, rand(-20, 20)];
+  // Point refusé si un ennemi debout peut le voir à moins de 65 m (essais comptés : un rayon par ennemi proche)
+  let rays = 90; const seen = (x, z) => { const h = G.terrain.height(x, z), a = V(x, h + 1.4, z); for (const s of G.soldiers) if (s.alive && s.team !== team) { const d = hyp(s.pos.x - x, s.pos.z - z); if (d < 65 && s.pos.y > -40) { if (d < 22 || rays-- > 0 && G.world.los(s.eye, a)) return true; } } return false; };
+  const f = at && at !== 'base' ? G.flags.find(q => q.id === at && q.owner === team && open(q, team)) : null, sx = team ? 1 : -1; for (let i = 0; i < 70; i++) { let x, z; if (f && i < 46) { const a = rand(6.28), r = rand(4, 13 + i * 0.35); x = f.x + Math.cos(a) * r + sx * 4; z = f.z + Math.sin(a) * r; } else { x = sx * rand(97, 112); z = rand(-24, 24); } const o = G.nav.cell(x, z); if (G.nav.c[o] <= 0 || G.nav.c[o] > 5 || G.soldiers.some(s => s.alive && s.pos.x !== 0 && hyp(s.pos.x - x, s.pos.z - z) < (s.team === team ? 1.4 : 14))) continue; let b = false; G.world.near(x, z, 0.5, q => { if (q.solid && q.y - q.hy < G.terrain.height(x, z) + 1.7 && q.y + q.hy > G.terrain.height(x, z) + 0.3) { const dx = x - q.x, dz = z - q.z; if (Math.abs(dx * q.c - dz * q.s) < q.hx + 0.4 && Math.abs(dx * q.s + dz * q.c) < q.hz + 0.4) b = true; } }); if (G.vehicles.some(v => v.pos && hyp(v.pos.x - x, v.pos.z - z) < 5)) b = true; if (!b && !(i < 66 && seen(x, z))) return [x, z]; } return [sx * 108, rand(-20, 20)];
 }
-function spawnBot(s) { let at = 'base'; const own = G.flags.filter(f => f.owner === s.team && !f.n[1 - s.team]); if (own.length && Math.random() < 0.72) { const e = s.team ? -1 : 1; own.sort((a, b) => (b.x - a.x) * e + rand(-25, 25)); at = own[0].id; } const [x, z] = spawnPoint(s.team, at); s.loadout(s.role); s.spawn(x, z, s.team ? Math.PI / 2 : -Math.PI / 2); s.bot.reset(); }
+function spawnBot(s) { let at = 'base'; const own = G.flags.filter(f => f.owner === s.team && open(f, s.team)); if (own.length && Math.random() < 0.72) { const e = s.team ? -1 : 1; own.sort((a, b) => (b.x - a.x) * e + rand(-25, 25)); at = own[0].id; } const [x, z] = spawnPoint(s.team, at); s.loadout(s.role); s.spawn(x, z, s.team ? Math.PI / 2 : -Math.PI / 2); s.bot.reset(); }
 function spawnPlayer() { const P = G.player, s = P.s, h = G.hud, [x, z] = spawnPoint(0, h.spawnAt); s.loadout(h.cls, h.prim, h.side); s.spawn(x, z, -Math.PI / 2); P.spawned(); $('deploy').hidden = $('death').hidden = true; h.show(true); lock(); }
 
 // ---------- Partie ----------
@@ -72,7 +78,7 @@ function setup() {
 }
 /** Nouvelle partie. renew : remet aussi la carte à neuf (inutile au tout premier démarrage). */
 function reset(renew = true) {
-  G.tickets = [G.maxTickets, G.maxTickets]; setFlags(); for (const s of G.soldiers) { s.k = s.d = s.score = s.caps = s.built = 0; if (s.vehicle) { s.vehicle.exit(s); } s.alive = false; s.respT = rand(0, 1.2); s.body?.dispose(); s.body = s.rag = null; s.pos.set(0, -50, 0); } G.player.s.pos.set(-104, G.terrain.height(-104, 0), 0); for (const b of G.corpses) b.dispose(); G.corpses.length = 0; G.player.mg = null; if (renew) { G.world.renew(); G.combat.clear(); G.fx.clear(); } for (const v of G.vehicles) { if (v.toss && v.wreck) R.scene.remove(v.wreck.tr); v.reset(); } for (const D of [...G.drones]) { D.alive = false; R.scene.remove(D.m); D.snd?.stop(); } G.drones.length = 0; G.bullets.length = 0; if (renew) { G.nav.reset(); G.hud.stale.length = 0; G.hud.drawMap(); } G.barrage = 14; G.droneT = 25; G.over = 0; $('feed').innerHTML = '';
+  G.tickets = [G.maxTickets, G.maxTickets]; setFlags(); for (const s of G.soldiers) { s.k = s.d = s.score = s.caps = s.built = 0; if (s.vehicle) { s.vehicle.exit(s); } s.alive = false; s.respT = rand(0, 1.2); s.body?.dispose(); s.body = s.rag = null; s.pos.set(0, -50, 0); } G.player.s.pos.set(-104, G.terrain.height(-104, 0), 0); for (const b of G.corpses) b.dispose(); G.corpses.length = 0; G.player.mg = null; if (renew) { G.world.renew(); G.combat.clear(); G.fx.clear(); } for (const v of G.vehicles) { if (v.toss && v.wreck) R.scene.remove(v.wreck.tr); v.reset(); } for (const D of [...G.drones]) { D.alive = false; R.scene.remove(D.m); D.snd?.stop(); } G.drones.length = 0; G.bullets.length = 0; if (renew) { G.nav.reset(); G.hud.stale.length = 0; G.hud.drawMap(); } G.orders = null; G.rezN = 0; G.barrage = 14; G.droneT = 25; G.over = 0; $('feed').innerHTML = '';
 }
 function lock() { try { const p = canvas.requestPointerLock({ unadjustedMovement: true }); p?.catch?.(() => { try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* sera redemandé au clic */ } }); } catch { /* idem */ } }
 G.onLock = (on, err) => { if (G.state !== 'play') return; if (on) { $('pause').hidden = true; G.paused = false; } else if (!err && $('deploy').hidden && $('end').hidden && !G.test) { $('pause').hidden = false; G.paused = true; } };
@@ -80,7 +86,7 @@ G.onQuality = () => { R.applyQuality(); G.world.setGrass(Q().grass); };
 
 function toMenu() { G.state = 'menu'; G.paused = false; G.timeScale = 1; G.player.photo = null; G.hud.photo(false); G.player.setTool(null); document.exitPointerLock?.(); for (const e of ['pause', 'end', 'deploy', 'death']) $(e).hidden = true; $('menu').hidden = false; G.hud.show(false); G.hud.drone(false); G.hud.vehicle(null); const s = G.player.s; if (s.vehicle) s.vehicle.exit(s); if (s.alive) s.body.show(true); G.player.drone = null; s.bot = G.player.bot; s.bot.reset(); R.fxu.hurt = R.fxu.supp = R.fxu.desat = R.fxu.scope = R.fxu.drone = 0; }
 function toPlay() { G.audio.start(); G.state = 'play'; G.paused = false; $('menu').hidden = $('end').hidden = true; reset(); const s = G.player.s; s.bot = null; s.name = 'Vous'; s.wish.set(0, 0, 0); openDeploy(); if (document.documentElement.requestFullscreen && !document.fullscreenElement && !G.test) document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape']).catch(() => {})).catch(() => {}); }
-function openDeploy() { document.exitPointerLock?.(); $('death').hidden = true; $('pause').hidden = true; G.paused = false; G.hud.show(false); $('deploy').hidden = false; G.hud.deployMap(); deployT = 0; }
+function openDeploy() { if (!G.player.s.alive) G.player.s.rez = false; G.player.skip = false; document.exitPointerLock?.(); $('death').hidden = true; $('pause').hidden = true; G.paused = false; G.hud.show(false); $('deploy').hidden = false; G.hud.deployMap(); deployT = 0; }
 let deployT = 0;
 function finish() { G.state = 'end'; const win = G.tickets[0] > G.tickets[1]; document.exitPointerLock?.(); for (const e of ['deploy', 'death', 'pause', 'board']) $(e).hidden = true; if (G.player.photo) G.player.togglePhoto(); G.hud.show(false); const e = $('end'); e.children[0].textContent = win ? 'VICTOIRE' : 'DÉFAITE'; e.children[0].style.color = win ? TEAM[0].color : TEAM[1].color; e.children[1].textContent = win ? 'Le front a tenu. La boue garde le reste.' : 'La ligne a cédé. Il ne reste que la boue.'; G.hud.board($('eb'), true); e.hidden = false; const s = G.player.s; if (s.vehicle) s.vehicle.exit(s); s.wish.set(0, 0, 0); s.sprint = false; if (s.alive) s.body.show(true); G.audio.ui(win ? 'flag' : 'alert', 0.8, 0.7); }
 
@@ -91,8 +97,8 @@ function director(dt) {
 }
 
 function step(dt) {
-  G.dt = dt; G.time += dt; const T = G.terrain; if (G.state === 'play') { G.player.update(dt); const P = G.player, s = P.s; if (!s.alive && $('deploy').hidden) { P.deadT = (P.deadT || 0) + dt; if (P.deadT > 3.6) openDeploy(); } }
-  for (const s of G.soldiers) { if (!s.alive) { if (s.bot) { s.respT = (s.respT ?? 5) - dt; if (s.respT < 0 && G.state !== 'end') { s.respT = rand(5, 9); spawnBot(s); } } } else if (s.bot) s.bot.update(dt); s.update(dt); } for (const v of G.vehicles) v.update(dt); for (const D of [...G.drones]) if (D !== G.player.drone) D.update(dt);
+  G.dt = dt; G.time += dt; const T = G.terrain; if (G.state === 'play') { G.player.update(dt); const P = G.player, s = P.s; if (!s.alive && $('deploy').hidden) { P.deadT = (P.deadT || 0) + dt; const b = s.down && s.rezBy; $('death').children[3].textContent = b ? `${b.s.name} vient vous relever · Espace : se redéployer` : ''; if (P.skip || P.deadT > (b ? 13 : 3.6)) openDeploy(); } }
+  for (const s of G.soldiers) { if (s.rezBy && (!s.rezBy.s.alive || s.rezBy.job?.o !== s)) s.rezBy = null; if (!s.alive) { if (s.bot && !(s.down && (s.rezBy || G.time - (s.rezP || -9) < 0.3))) { s.respT = (s.respT ?? 5) - dt; if (s.respT < 0 && G.state !== 'end') { s.respT = rand(5, 9); spawnBot(s); } } } else if (s.bot) s.bot.update(dt); s.update(dt); } for (const v of G.vehicles) v.update(dt); for (const D of [...G.drones]) if (D !== G.player.drone) D.update(dt);
   for (const f of G.emplacements) { const P = G.player; if (f.user && f.user === P.s) f.gun.rotation.set(P.pitch, P.yaw, 0); f.rec = damp(f.rec || 0, 0, 20, dt); f.gun.position.y = f.y + 1.09; }
   for (const b of G.corpses) b.detail(R.camera, false); G.combat.update(dt); G.world.update(dt); G.nav.tick(); if (G.state !== 'end') { updateFlags(dt); director(dt); if (Math.min(...G.tickets) <= 0 && !G.over) { if (G.state === 'play') { G.over = 1; finish(); } else reset(); } } G.fx.update(dt); T.flush();
 }
@@ -102,7 +108,7 @@ const cine = { t: 0, k: 0, p: V(), l: V() };
 function cinematic(dt) {
   const c = R.camera; cine.t -= dt; const live = G.soldiers.filter(s => s.alive && !s.vehicle && s.body?.mesh.visible); if (cine.t < 0 || (cine.k === 0 && !cine.s?.alive && cine.t < 7)) { cine.t = rand(8, 11); cine.cut = true; const v = G.vehicles.filter(q => q.alive && q.driver); cine.k = v.length && Math.random() < 0.34 ? 1 : Math.random() < 0.6 && live.length ? 0 : 2; if (cine.k === 0) { live.sort((a, b) => Math.abs(a.pos.x) - Math.abs(b.pos.x)); cine.s = pick(live.slice(0, 8)); } else if (cine.k === 1) cine.v = pick(v); else { cine.f = pick(G.flags); cine.a = rand(6.28); } cine.side = pick([-1, 1]); }
   let p, l; if (cine.k === 0 && cine.s?.J) { const s = cine.s, y = s.yaw; p = V(s.pos.x + Math.sin(y) * 2.5 + Math.cos(y) * 0.85 * cine.side, s.pos.y + 1.9, s.pos.z + Math.cos(y) * 2.5 - Math.sin(y) * 0.85 * cine.side); l = V(s.pos.x - Math.sin(y) * 8, s.pos.y + 1.35, s.pos.z - Math.cos(y) * 8); } else if (cine.k === 1) { const v = cine.v, y = v.yaw + 0.75 * cine.side + cine.t * 0.05; p = V(v.pos.x - Math.sin(y) * 8.5, v.pos.y + 1.6, v.pos.z - Math.cos(y) * 8.5); l = V(v.pos.x, v.pos.y + 1.5, v.pos.z); } else { const f = cine.f || G.flags[1], a = cine.a + G.time * 0.05; p = V(f.x + Math.cos(a) * 21, f.y + 6.5, f.z + Math.sin(a) * 21); l = V(f.x, f.y + 2, f.z); }
-  p.y = Math.max(p.y, G.terrain.height(p.x, p.z) + 0.45); const from = l.clone().lerp(p, 0.2), d = V().subVectors(p, from), L = d.length(), h = G.world.raycast(from, d.normalize(), L); if (h && cine.k < 2) p.copy(from).addScaledVector(d, Math.max(0.5, h.t - 0.3)); if (cine.cut) { cine.p.copy(p); cine.l.copy(l); cine.cut = false; } else { cine.p.lerp(p, 1 - Math.exp(-dt * 3)); cine.l.lerp(l, 1 - Math.exp(-dt * 3.2)); } menuShake = Math.max(0, menuShake - dt); c.position.copy(cine.p); c.lookAt(cine.l); const k = menuShake * menuShake * 0.06; c.rotation.x += Math.sin(G.time * 41) * k; c.rotation.y += Math.sin(G.time * 53) * k; if (c.fov !== 58) { c.fov = 58; c.updateProjectionMatrix(); } R.fxu.flash = Math.max(0, R.fxu.flash - dt * 1.4);
+  p.y = Math.max(p.y, G.terrain.height(p.x, p.z) + 0.45); const from = cine.k === 0 && cine.s?.J ? cine.s.eye.clone() : l.clone().lerp(p, 0.2), d = V().subVectors(p, from), L = d.length(), h = G.world.raycast(from, d.normalize(), L); if (h && cine.k < 2) { p.copy(from).addScaledVector(d, Math.max(0.5, h.t - 0.3)); if (h.t < 1.5) cine.t = Math.min(cine.t, 0.4); } if (cine.cut) { cine.p.copy(p); cine.l.copy(l); cine.cut = false; } else { cine.p.lerp(p, 1 - Math.exp(-dt * 3)); cine.l.lerp(l, 1 - Math.exp(-dt * 3.2)); } menuShake = Math.max(0, menuShake - dt); c.position.copy(cine.p); c.lookAt(cine.l); const k = menuShake * menuShake * 0.06; c.rotation.x += Math.sin(G.time * 41) * k; c.rotation.y += Math.sin(G.time * 53) * k; if (c.fov !== 58) { c.fov = 58; c.updateProjectionMatrix(); } R.fxu.flash = Math.max(0, R.fxu.flash - dt * 1.4);
 }
 
 let last = 0, acc = 0, fr = 0, js = 0;
@@ -120,11 +126,12 @@ function tick(rdt) {
  */
 function warm() {
   const c = R.camera, S = new THREE.Group(), VM = new THREE.Group(), P = G.player, put = (o, i) => { o.position.set((i % 9 - 4) * 0.9, ((i / 9) | 0) * 0.7 - 1.4, -6); S.add(o); }, bark = G.world.treeB[0].m, U = G.combat; let n = 0; c.position.set(-60, G.terrain.height(-60, 3) + 2, 3); c.lookAt(0, 4, 3); S.position.copy(c.position); S.quaternion.copy(c.quaternion);
-  for (const id in W) { put(buildGunFar(id), n++); const g = buildGun(id); g.position.set((n % 5 - 2) * 0.1, 0, -0.9); VM.add(g); } for (const k of ['hammer', 'shovel']) { const t = (P.tools[k] ||= makeTool(k)); t.position.set(0, 0, -0.9); VM.add(t); } P.hands.r.position.set(0, 0, -0.9); P.hands.l.position.set(0, 0, -0.9); VM.add(P.hands.r, P.hands.l);
+  put(buildGunFar('shovel'), n++); for (const id in W) { put(buildGunFar(id), n++); const g = buildGun(id); g.position.set((n % 5 - 2) * 0.1, 0, -0.9); VM.add(g); } for (const k of ['hammer', 'shovel']) { const t = (P.tools[k] ||= makeTool(k)); t.position.set(0, 0, -0.9); VM.add(t); } P.hands.r.position.set(0, 0, -0.9); P.hands.l.position.set(0, 0, -0.9); VM.add(P.hands.r, P.hands.l);
   for (const g of [U.rocketG, U.nadeG, U.mineG]) put(caster(new THREE.Mesh(g, U.rm)), n++); put(caster(new THREE.Mesh(bark.geometry, bark.material)), n++); for (const k in G.world.bt) if (G.world.bt[k]) for (const m of [G.world.ghostMat, P.gm.ok, P.gm.no]) { const o = G.world.ghostMesh(k); o.material = m; put(o, n++); }
+  for (const t of [0, 1]) for (const l of [false, true]) put(new THREE.Mesh(bodyGeometry(t, l), bark.material), n++);
   const d = Drone.mesh(); put(d, n++); for (const k of ['tank', 'ifv']) for (const t of [0, 1]) for (const b of [false, true]) put(buildVehicle(k, t, b).root, n++);
   const all = []; S.traverse(o => all.push(o)); VM.traverse(o => all.push(o)); for (const o of all) { o.frustumCulled = false; o.visible = true; } R.scene.add(S); R.vmScene.add(VM); G.fx.explosion(V(-52, G.terrain.height(-52, 3) + 1, 3), 3); G.fx.decal(V(-52, G.terrain.height(-52, 3), 3), V(0, 1, 0), 1, null); G.fx.update(0.02); R.vmFlash.intensity = 1; P.lit = 1; U.br[0].t = 0.5; U.brOn = 1;
-  for (let i = 0; i < 2; i++) { R.camera.updateMatrixWorld(); R.render(true); } R.scene.remove(S); R.vmScene.remove(VM); for (const o of [P.hands.r, P.hands.l, ...Object.values(P.tools)]) { o.position.set(0, 0, 0); o.removeFromParent(); } P.gunId = null; R.vmFlash.intensity = 0; G.fx.clear(); G.fx.update(0);
+  Batch.all = true; for (let i = 0; i < 2; i++) { R.camera.updateMatrixWorld(); R.render(true); } Batch.all = false; R.scene.remove(S); R.vmScene.remove(VM); for (const o of [P.hands.r, P.hands.l, ...Object.values(P.tools)]) { o.position.set(0, 0, 0); o.removeFromParent(); } P.gunId = null; R.vmFlash.intensity = 0; G.fx.clear(); G.fx.update(0);
 }
 
 /**

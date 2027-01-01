@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { A } from './assets.js';
 import { W, buildGunFar, CLASSES, GADGET } from './weapons.js';
-import { caster } from './mesh.js';
+import { caster, shadowProxy, proxies } from './mesh.js';
 import { G, V, TEAM, clamp, lerp, rand, sat, damp, hyp, smooth, wrapPi, pick, PLAY_X, PLAY_Z, settings } from './core.js';
 
 const JN = ['P', 'C', 'N', 'D', 'shL', 'shR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'knL', 'knR', 'anL', 'anR', 'toL', 'toR'];
@@ -25,60 +25,84 @@ function skin(g, w) { // w(x,y,z) -> [[os, poids], ...]
   for (let i = 0; i < n; i++) w(p.getX(i), p.getY(i), p.getZ(i)).slice(0, 4).forEach(([b, k], j) => { si[i * 4 + j] = b; sw[i * 4 + j] = k; }); g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); return g;
 }
 function tint(g, c) { const n = g.attributes.position.count, a = new Float32Array(n * 3), q = new THREE.Color(c); for (let i = 0; i < n; i++) { a[i * 3] = q.r; a[i * 3 + 1] = q.g; a[i * 3 + 2] = q.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
+let lite = false; // vrai pendant la construction du corps allégé (loin et ombres)
 function loft(rings, seg = 10, u = 3) { // anneaux [x,y,z,rx,rz]
+  if (lite) seg = Math.max(6, Math.round(seg * 0.6));
   const pos = [], uv = [], idx = [], n = rings.length; rings.forEach(([x, y, z, rx, rz], j) => { for (let i = 0; i <= seg; i++) { const a = i / seg * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); const f = 1 + 0.035 * Math.sin(y * 60 + a * 2) * (j && j < n - 1 ? 1 : 0); pos.push(x + c * rx * f, y, z + s * rz * f); uv.push(i / seg * u * Math.max(0.35, (rx + rz) * 2.4), y * 2.1); } });
   for (let j = 0; j < n - 1; j++) for (let i = 0; i < seg; i++) { const a = j * (seg + 1) + i, b = a + seg + 1; if (rings[0][1] < rings[n - 1][1]) idx.push(a, b, a + 1, a + 1, b, b + 1); else idx.push(a, a + 1, b, a + 1, b + 1, b); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
-function rbox(w, h, d, r, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { const g = new THREE.BoxGeometry(w, h, d, 4, 4, 4), p = g.attributes.position, n = g.attributes.normal, v = V(), c = V(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); c.set(clamp(v.x, -w / 2 + r, w / 2 - r), clamp(v.y, -h / 2 + r, h / 2 - r), clamp(v.z, -d / 2 + r, d / 2 - r)); v.sub(c); if (v.lengthSq() > 1e-9) { v.normalize(); n.setXYZ(i, v.x, v.y, v.z); v.multiplyScalar(r); } p.setXYZ(i, c.x + v.x, c.y + v.y, c.z + v.z); } g.applyMatrix4(new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(1, 1, 1))); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) + p.getZ(i)) * 4, p.getY(i) * 4); return g; }
+function rbox(w, h, d, r, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { const k = lite ? 1 : 4, g = new THREE.BoxGeometry(w, h, d, k, k, k), p = g.attributes.position, n = g.attributes.normal, v = V(), c = V(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); c.set(clamp(v.x, -w / 2 + r, w / 2 - r), clamp(v.y, -h / 2 + r, h / 2 - r), clamp(v.z, -d / 2 + r, d / 2 - r)); v.sub(c); if (v.lengthSq() > 1e-9) { v.normalize(); n.setXYZ(i, v.x, v.y, v.z); v.multiplyScalar(r); } p.setXYZ(i, c.x + v.x, c.y + v.y, c.z + v.z); } g.applyMatrix4(new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(1, 1, 1))); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) + p.getZ(i)) * 4, p.getY(i) * 4); return g; }
 const one = b => () => [[b, 1]], two = (a, b, y0, y1) => (x, y) => { const k = smooth(y0, y1, y); return [[a, 1 - k], [b, k]]; };
 
-const bodyGeo = [null, null];
-function bodyGeometry(team) {
-  if (bodyGeo[team]) return bodyGeo[team]; const F = [], E = []; const f = (g, w, c = 0xffffff) => F.push(tint(skin(g, w), c)), e = (g, w, c) => E.push(tint(skin(g, w), c));
-  const gear = team ? 0x4a4030 : 0x3f4430, dark = 0x1c1c1a, strap = team ? 0x3a3226 : 0x32372a, band = TEAM[team].hex;
-  f(loft([[0, 0.84, 0.01, 0.15, 0.115], [0, 0.93, 0.01, 0.17, 0.13], [0, 1.03, 0, 0.158, 0.118], [0, 1.15, 0, 0.165, 0.12], [0, 1.28, 0, 0.185, 0.13], [0, 1.38, 0.005, 0.19, 0.125], [0, 1.45, 0.01, 0.135, 0.095], [0, 1.5, 0.01, 0.07, 0.07]], 14), two(0, 1, 1.02, 1.22));
+/** Tête : sphère sculptée (arcades, nez, mâchoire) ; la cagoule laisse voir le visage. */
+function headGeo() {
+  const g = new THREE.SphereGeometry(1, lite ? 16 : 30, lite ? 12 : 24), p = g.attributes.position, n = p.count, c = new Float32Array(n * 3), skinC = new THREE.Color(0x8c6650), wool = new THREE.Color(0x26251f), q = new THREE.Color(), ga = (v, m, w) => Math.exp(-(((v - m) / w) ** 2));
+  for (let i = 0; i < n; i++) {
+    let x = p.getX(i) * 0.079, y = p.getY(i) * 0.122, z = p.getZ(i) * 0.1; const fr = sat(-z * 14), ax = Math.abs(x); if (y < -0.03) { const k = sat((-0.03 - y) / 0.09); x *= 1 - 0.24 * k; z *= 1 - 0.16 * k * (z > 0 ? 1 : 0.4); }
+    z -= fr * (0.024 * ga(x, 0, 0.013) * ga(y, -0.014, 0.022) + 0.007 * ga(y, 0.022, 0.012) + 0.006 * ga(x, 0, 0.03) * ga(y, -0.082, 0.02) + 0.005 * ga(y, -0.052, 0.01) * ga(x, 0, 0.025)) - fr * (0.012 * ga(ax, 0.032, 0.014) * ga(y, 0.004, 0.012) + 0.003 * ga(ax, 0.05, 0.015) * ga(y, -0.045, 0.03));
+    p.setXYZ(i, x, y + 1.642, z - 0.004); const eye = ga(ax, 0.031, 0.0105) * ga(y, 0.003, 0.009) * fr, face = z < -0.045 && y > -0.05 && y < 0.05 && ax < 0.062; q.copy(face ? skinC : wool); if (face) q.multiplyScalar(0.78 + 0.3 * ga(x, 0, 0.02) - 0.74 * Math.min(1, eye * 1.5) - 0.28 * ga(y, -0.044, 0.006) * ga(x, 0, 0.022) - 0.25 * ga(y, 0.02, 0.006) * ga(ax, 0.031, 0.016)); c.set([q.r, q.g, q.b], i * 3);
+  }
+  g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g.toNonIndexed();
+}
+
+const bodyGeo = [null, null, null, null];
+export function bodyGeometry(team, low = false) {
+  const id = team + (low ? 2 : 0); if (bodyGeo[id]) return bodyGeo[id]; lite = low; const F = [], E = []; const f = (g, w, c = 0xffffff) => F.push(tint(skin(g, w), c)), e = (g, w, c) => E.push(tint(skin(g, w), c));
+  const gear = team ? 0x5a4c36 : 0x434a32, dark = 0x1d1c19, strap = team ? 0x40372a : 0x353b2b, pouch = team ? 0x4e4230 : 0x3b422d, band = new THREE.Color(TEAM[team].hex).lerp(new THREE.Color(0x4a463e), 0.34).getHex(), Bt = two(0, 1, 1.02, 1.22);
+  // Vareuse : taille marquée, épaules larges, pans qui retombent sur les hanches
+  f(loft([[0, 0.83, 0.01, 0.166, 0.128], [0, 0.9, 0.012, 0.184, 0.143], [0, 0.98, 0.006, 0.176, 0.132], [0, 1.06, 0, 0.168, 0.124], [0, 1.17, 0, 0.176, 0.128], [0, 1.29, 0, 0.198, 0.138], [0, 1.385, 0.006, 0.206, 0.132], [0, 1.445, 0.012, 0.158, 0.106], [0, 1.49, 0.012, 0.086, 0.082], [0, 1.535, 0.012, 0.075, 0.078]], 18), Bt);
   for (const s of [-1, 1]) {
     const L = s < 0, ua = L ? 3 : 5, fa = L ? 4 : 6, th = L ? 7 : 9, sh = L ? 8 : 10, ft = L ? 11 : 12, sx = 0.19 * s;
-    f(loft([[sx * 0.72, 1.44, 0.01, 0.055, 0.062], [sx * 1.0, 1.425, 0.01, 0.07, 0.076], [sx * 1.06, 1.36, 0.01, 0.066, 0.073], [sx * 1.12, 1.25, 0.01, 0.056, 0.062], [sx * 1.15, 1.17, 0.01, 0.052, 0.056], [sx * 1.16, 1.13, 0.01, 0.052, 0.055], [sx * 1.17, 1.05, 0.006, 0.05, 0.053], [sx * 1.2, 0.95, 0.003, 0.042, 0.044], [sx * 1.21, 0.9, 0, 0.036, 0.038]], 10, 2), (x, y) => { if (y > 1.38) { const k = smooth(1.38, 1.46, y) * 0.6; return [[ua, 1 - k], [1, k]]; } const k = smooth(1.1, 1.18, y); return [[fa, 1 - k], [ua, k]]; });
-    f(loft([[0.085 * s, 0.94, 0.005, 0.088, 0.11], [0.1 * s, 0.86, 0.005, 0.095, 0.108], [0.104 * s, 0.74, 0, 0.086, 0.095], [0.105 * s, 0.6, 0, 0.07, 0.08], [0.105 * s, 0.52, 0, 0.063, 0.07], [0.105 * s, 0.48, 0, 0.062, 0.068], [0.105 * s, 0.36, 0.014, 0.064, 0.072], [0.105 * s, 0.24, 0.018, 0.06, 0.066], [0.105 * s, 0.19, 0.02, 0.055, 0.06]], 11, 2), (x, y) => { if (y > 0.84) { const k = smooth(0.84, 0.95, y) * 0.75; return [[th, 1 - k], [0, k]]; } const k = smooth(0.44, 0.56, y); return [[sh, 1 - k], [th, k]]; });
-    e(loft([[0.105 * s, 0.25, 0.02, 0.06, 0.066], [0.105 * s, 0.13, 0.022, 0.053, 0.062], [0.105 * s, 0.07, 0.02, 0.05, 0.062]], 10), one(sh), dark); e(rbox(0.1, 0.075, 0.27, 0.032, 0.107 * s, 0.045, -0.05), one(ft), 0x231e18); e(rbox(0.104, 0.028, 0.285, 0.012, 0.107 * s, 0.014, -0.052), one(ft), 0x15130f);
-    e(rbox(0.11, 0.14, 0.06, 0.025, 0.105 * s, 0.5, -0.05), one(sh), strap);
-    e(rbox(0.058, 0.09, 0.075, 0.024, 0.232 * s, 0.845, -0.004), one(fa), 0x26241f); for (let i = 0; i < 3; i++) e(rbox(0.05, 0.022, 0.055, 0.01, 0.222 * s, 0.795 + i * 0.002, -0.022 + i * 0.022, 0, 0, 0.5 * s), one(fa), 0x24221d); e(rbox(0.024, 0.06, 0.024, 0.01, 0.212 * s, 0.83, -0.042, 0.5), one(fa), 0x24221d);
-    e(loft([[0.211 * s, 1.315, 0.01, 0.068, 0.074], [0.216 * s, 1.265, 0.01, 0.066, 0.071]], 12), one(ua), band); e(loft([[0.206 * s, 1.355, 0.01, 0.02, 0.02], [0.2055 * s, 1.35, 0.01, 0.07, 0.077]], 12), one(ua), strap);
-    if (s > 0) { e(rbox(0.05, 0.17, 0.1, 0.018, 0.185, 0.78, 0), one(th), gear); e(rbox(0.03, 0.09, 0.03, 0.01, 0.2, 0.89, -0.01), one(th), dark); }
+    // Manches : plis au coude, poignet resserré
+    f(loft([[sx * 0.68, 1.452, 0.01, 0.062, 0.072], [sx * 0.98, 1.44, 0.01, 0.08, 0.086], [sx * 1.07, 1.375, 0.01, 0.078, 0.084], [sx * 1.12, 1.29, 0.01, 0.068, 0.074], [sx * 1.15, 1.2, 0.012, 0.062, 0.066], [sx * 1.155, 1.165, 0.014, 0.068, 0.071], [sx * 1.16, 1.13, 0.012, 0.062, 0.066], [sx * 1.17, 1.06, 0.008, 0.063, 0.065], [sx * 1.19, 0.98, 0.004, 0.054, 0.056], [sx * 1.2, 0.925, 0.001, 0.046, 0.048], [sx * 1.21, 0.9, 0, 0.049, 0.05]], 12, 2), (x, y) => { if (y > 1.38) { const k = smooth(1.38, 1.46, y) * 0.6; return [[ua, 1 - k], [1, k]]; } const k = smooth(1.1, 1.18, y); return [[fa, 1 - k], [ua, k]]; });
+    // Pantalon ample, blousant sur la botte
+    f(loft([[0.086 * s, 0.95, 0.008, 0.096, 0.124], [0.1 * s, 0.87, 0.008, 0.106, 0.124], [0.106 * s, 0.75, 0.002, 0.098, 0.11], [0.107 * s, 0.62, 0, 0.084, 0.094], [0.106 * s, 0.54, 0, 0.076, 0.084], [0.106 * s, 0.49, 0.004, 0.08, 0.088], [0.105 * s, 0.42, 0.012, 0.075, 0.084], [0.105 * s, 0.32, 0.018, 0.077, 0.086], [0.105 * s, 0.25, 0.02, 0.078, 0.086], [0.105 * s, 0.205, 0.022, 0.058, 0.066]], 13, 2), (x, y) => { if (y > 0.84) { const k = smooth(0.84, 0.95, y) * 0.75; return [[th, 1 - k], [0, k]]; } const k = smooth(0.44, 0.56, y); return [[sh, 1 - k], [th, k]]; });
+    // Botte : tige, coup de pied, bout, semelle à talon
+    e(loft([[0.105 * s, 0.25, 0.02, 0.06, 0.068], [0.105 * s, 0.15, 0.024, 0.054, 0.064], [0.105 * s, 0.08, 0.018, 0.053, 0.072]], 12), one(sh), 0x2a211a); e(rbox(0.098, 0.085, 0.17, 0.036, 0.107 * s, 0.062, -0.012), one(ft), 0x2a211a); e(rbox(0.1, 0.066, 0.2, 0.032, 0.107 * s, 0.045, -0.09, 0.09), one(ft), 0x261e18); e(rbox(0.108, 0.026, 0.2, 0.012, 0.107 * s, 0.013, -0.1), one(ft), 0x14120f); e(rbox(0.1, 0.034, 0.09, 0.012, 0.107 * s, 0.017, 0.055), one(ft), 0x14120f);
+    // Genouillère et sa sangle
+    e(rbox(0.118, 0.15, 0.06, 0.028, 0.106 * s, 0.505, -0.07, 0.05), one(sh), strap); e(rbox(0.082, 0.09, 0.03, 0.014, 0.106 * s, 0.51, -0.101, 0.05), one(sh), dark); e(loft([[0.106 * s, 0.565, 0, 0.086, 0.094], [0.106 * s, 0.545, 0, 0.085, 0.093]], 12), one(th), strap);
+    // Gants
+    e(loft([[0.23 * s, 0.925, 0, 0.044, 0.046], [0.231 * s, 0.885, 0, 0.04, 0.043]], 10), one(fa), dark); e(rbox(0.05, 0.092, 0.08, 0.022, 0.232 * s, 0.845, -0.004), one(fa), 0x2c2a22); for (let i = 0; i < 4; i++) e(rbox(0.05, 0.02, 0.019, 0.009, 0.222 * s, 0.798 + Math.abs(i - 1.5) * 0.003, -0.034 + i * 0.0205, 0, 0, 0.5 * s), one(fa), 0x24221c); e(rbox(0.022, 0.06, 0.022, 0.01, 0.212 * s, 0.83, -0.046, 0.5), one(fa), 0x24221c);
+    // Brassard : seul repère de camp
+    e(loft([[0.21 * s, 1.335, 0.01, 0.0795, 0.0855], [0.2145 * s, 1.262, 0.011, 0.0725, 0.078]], 14), one(ua), band); e(loft([[0.2085 * s, 1.345, 0.01, 0.0805, 0.0865], [0.209 * s, 1.335, 0.01, 0.0805, 0.0865]], 14), one(ua), strap); e(rbox(0.02, 0.05, 0.055, 0.008, 0.286 * s, 1.385, 0.008), one(ua), strap);
+    if (s > 0) { e(rbox(0.055, 0.19, 0.105, 0.02, 0.2, 0.77, 0), one(th), pouch); e(rbox(0.03, 0.09, 0.034, 0.01, 0.214, 0.885, -0.012), one(th), dark); e(loft([[0.106, 0.725, 0.002, 0.1, 0.112], [0.106, 0.7, 0.001, 0.0975, 0.109]], 12), one(th), strap); } else e(rbox(0.05, 0.15, 0.13, 0.022, -0.208, 0.74, 0.01), one(th), 0x4c4a36);
   }
-  // Gilet pare-balles, poches, sac
-  e(rbox(0.33, 0.35, 0.12, 0.045, 0, 1.26, -0.085), two(0, 1, 1.02, 1.2), gear); e(rbox(0.33, 0.37, 0.1, 0.04, 0, 1.27, 0.1), two(0, 1, 1.02, 1.2), gear); for (const s of [-1, 1]) { e(rbox(0.06, 0.2, 0.19, 0.025, 0.165 * s, 1.17, 0.005), one(1), gear); e(rbox(0.065, 0.035, 0.27, 0.015, 0.115 * s, 1.462, 0.008, 0.02, 0, -0.22 * s), one(1), strap); }
-  for (let i = 0; i < 3; i++) { e(rbox(0.086, 0.15, 0.052, 0.014, (i - 1) * 0.096, 1.14, -0.162, 0.04), one(1), strap); e(rbox(0.088, 0.04, 0.058, 0.012, (i - 1) * 0.096, 1.205, -0.163), one(1), gear); } e(rbox(0.12, 0.08, 0.045, 0.014, -0.06, 1.345, -0.152), one(1), strap); e(rbox(0.055, 0.12, 0.04, 0.012, 0.1, 1.35, -0.152), one(1), dark); e(new THREE.CylinderGeometry(0.004, 0.005, 0.2, 5).translate(0.11, 1.5, -0.145), one(1), dark);
-  e(rbox(0.29, 0.36, 0.15, 0.05, 0, 1.27, 0.215), one(1), team ? 0x41382a : 0x383d2b); e(rbox(0.2, 0.15, 0.07, 0.025, 0, 1.2, 0.31), one(1), strap); e(new THREE.CylinderGeometry(0.055, 0.055, 0.32, 12).rotateZ(1.57).translate(0, 1.07, 0.21), one(1), 0x2f3024);
-  e(loft([[0, 0.985, 0.005, 0.175, 0.135], [0, 1.03, 0.005, 0.172, 0.132]], 16), one(0), strap); for (const [x, z] of [[-0.16, 0.05], [0.15, 0.09], [-0.12, 0.13]]) e(rbox(0.09, 0.12, 0.07, 0.02, x, 0.96, z), one(0), gear);
-  // Tête : cagoule, visage, casque
-  e(loft([[0, 1.44, 0.012, 0.066, 0.068], [0, 1.52, 0.004, 0.062, 0.066], [0, 1.555, -0.008, 0.07, 0.088], [0, 1.62, -0.006, 0.079, 0.1], [0, 1.7, 0, 0.08, 0.1], [0, 1.76, 0.002, 0.05, 0.065]], 14), (x, y) => { const k = smooth(1.47, 1.54, y); return [[1, 1 - k], [2, k]]; }, 0x2a2822); e(rbox(0.115, 0.042, 0.05, 0.018, 0, 1.645, -0.083), one(2), 0xa87a5c); for (const s of [-1, 1]) e(new THREE.SphereGeometry(0.0085, 6, 5).translate(0.028 * s, 1.647, -0.107), one(2), 0x0c0b0a);
-  const h = new THREE.SphereGeometry(0.135, 20, 12, 0, 6.2832, 0, 1.72), hp = h.attributes.position; for (let i = 0; i < hp.count; i++) { const y = hp.getY(i), z = hp.getZ(i); hp.setXYZ(i, hp.getX(i) * 0.93, y * 0.97 + (z < -0.06 && y < 0.045 ? 0.028 : 0), z * 1.1); } h.computeVertexNormals(); h.translate(0, 1.688, 0.006); const hu = h.attributes.uv; for (let i = 0; i < hu.count; i++) hu.setXY(i, hu.getX(i) * 2, hu.getY(i)); f(h, one(2), 0xe8e4da); e(loft([[0, 1.678, 0.006, 0.129, 0.152], [0, 1.706, 0.006, 0.1285, 0.1515]], 20), one(2), band); e(rbox(0.035, 0.04, 0.03, 0.01, 0, 1.735, -0.142), one(2), dark); for (const s of [-1, 1]) e(rbox(0.03, 0.085, 0.07, 0.016, 0.108 * s, 1.625, 0.005), one(2), dark); e(rbox(0.17, 0.05, 0.035, 0.016, 0, 1.755, -0.118, -0.5), one(2), 0x14161a);
+  // Gilet : plaques, bretelles, cummerbund
+  e(rbox(0.32, 0.34, 0.09, 0.04, 0, 1.265, -0.112, 0.03), Bt, gear); e(rbox(0.33, 0.37, 0.09, 0.04, 0, 1.265, 0.118), Bt, gear); for (const s of [-1, 1]) { e(rbox(0.05, 0.17, 0.2, 0.022, 0.178 * s, 1.165, 0.005), one(1), pouch); e(rbox(0.07, 0.034, 0.27, 0.015, 0.118 * s, 1.475, 0.008, 0.02, 0, -0.26 * s), one(1), strap); for (let j = 0; j < 3; j++) e(rbox(0.004, 0.014, 0.18, 0.002, 0.205 * s, 1.115 + j * 0.05, 0.005), one(1), strap); }
+  for (let i = 0; i < 3; i++) { const x = (i - 1) * 0.094; e(rbox(0.084, 0.15, 0.05, 0.014, x, 1.145, -0.176, 0.05), one(1), pouch); e(rbox(0.086, 0.045, 0.056, 0.012, x, 1.207, -0.176, 0.05), one(1), strap); e(rbox(0.018, 0.05, 0.006, 0.002, x, 1.175, -0.205, 0.05), one(1), dark); }
+  e(rbox(0.13, 0.085, 0.04, 0.014, -0.07, 1.345, -0.166, 0.05), one(1), pouch); e(rbox(0.058, 0.125, 0.042, 0.012, 0.105, 1.35, -0.164), one(1), dark); e(new THREE.CylinderGeometry(0.004, 0.006, 0.22, 5).translate(0.118, 1.51, -0.155), one(1), dark); for (const x of [-0.02, 0.035]) e(new THREE.SphereGeometry(0.021, 8, 6).scale(1, 1.35, 1).translate(x, 1.33, -0.172), one(1), 0x3b3f2c);
+  // Sac à dos à rabat, tapis roulé, gourde
+  e(rbox(0.27, 0.3, 0.13, 0.04, 0, 1.25, 0.215), one(1), pouch); e(rbox(0.28, 0.07, 0.15, 0.03, 0, 1.405, 0.215, 0.1), one(1), gear); for (const s of [-1, 1]) { e(rbox(0.022, 0.25, 0.012, 0.005, 0.07 * s, 1.27, 0.283), one(1), strap); e(rbox(0.055, 0.15, 0.09, 0.02, 0.158 * s, 1.19, 0.215), one(1), gear); } e(rbox(0.17, 0.12, 0.05, 0.02, 0, 1.18, 0.295), one(1), gear); f(new THREE.CylinderGeometry(0.056, 0.056, 0.34, 14).rotateZ(1.57).translate(0, 1.065, 0.225), one(1), 0xb9b0a0); for (const x of [-0.1, 0.1]) e(new THREE.CylinderGeometry(0.0585, 0.0585, 0.018, 14).rotateZ(1.57).translate(x, 1.065, 0.225), one(1), dark);
+  e(loft([[0, 0.975, 0.006, 0.186, 0.142], [0, 1.025, 0.004, 0.182, 0.138]], 18), one(0), strap); e(rbox(0.05, 0.04, 0.012, 0.004, 0, 1.0, -0.139), one(0), dark); for (const [x, z] of [[-0.172, 0.055], [0.165, 0.095], [-0.12, 0.135]]) e(rbox(0.09, 0.125, 0.072, 0.02, x, 0.955, z), one(0), pouch); e(new THREE.CylinderGeometry(0.042, 0.045, 0.14, 10).translate(0.09, 0.945, 0.148), one(0), 0x3c4034);
+  // Tête : visage, cagoule, lunettes relevées, casque couvert à rebord
+  E.push(skin(headGeo(), one(2))); e(loft([[0, 1.45, 0.014, 0.08, 0.084], [0, 1.5, 0.008, 0.069, 0.075], [0, 1.545, 0, 0.066, 0.078], [0, 1.59, -0.002, 0.064, 0.08]], 14), (x, y) => { const k = smooth(1.47, 1.54, y); return [[1, 1 - k], [2, k]]; }, 0x2f2d25);
+  const h = new THREE.SphereGeometry(0.135, lite ? 15 : 26, lite ? 9 : 16, 0, 6.2832, 0, 1.86), hp = h.attributes.position; for (let i = 0; i < hp.count; i++) { let x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i); const low = sat((0.05 - y) / 0.085), side = sat(Math.abs(x) * 9 - 0.35) * sat(z * 9 + 0.7); if (z < 0) y += low * 0.036 * sat(-z * 13); else y -= low * 0.012; y -= side * low * 0.012; const fl = 1 + low * low * 0.06; hp.setXYZ(i, x * 0.95 * fl, y * 0.95, z * 1.12 * fl); } h.computeVertexNormals(); h.translate(0, 1.688, 0.004); const hu = h.attributes.uv; for (let i = 0; i < hu.count; i++) hu.setXY(i, hu.getX(i) * 2, hu.getY(i)); f(h, one(2), team ? 0xe6dcc8 : 0xdfe4d2);
+  for (const s of [-1, 1]) { e(rbox(0.034, 0.085, 0.072, 0.016, 0.102 * s, 1.632, 0.012), one(2), dark); e(rbox(0.007, 0.115, 0.014, 0.003, 0.077 * s, 1.588, -0.028, 0.42), one(2), strap); e(rbox(0.012, 0.016, 0.12, 0.004, 0.1325 * s, 1.712, 0.0), one(2), dark); } e(rbox(0.05, 0.018, 0.03, 0.008, 0, 1.532, -0.075), one(2), strap); e(rbox(0.036, 0.042, 0.02, 0.008, 0, 1.75, -0.142, -0.3), one(2), dark);
+  for (const s of [-1, 1]) e(rbox(0.074, 0.05, 0.03, 0.014, 0.041 * s, 1.782, -0.121, -0.6), one(2), 0x181a1c); e(loft([[0, 1.742, 0.006, 0.1325, 0.1555], [0, 1.722, 0.006, 0.135, 0.158]], 20), one(2), dark); e(rbox(0.05, 0.034, 0.012, 0.004, 0, 1.722, 0.158), one(2), band);
   // Tissu et équipement dans un seul maillage : aB choisit la matière dans le nuanceur
-  const kind = (L, k) => { const q = mergeGeometries(L.map(o => o.index ? o.toNonIndexed() : o)); q.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count).fill(k), 1)); return q; }, g = mergeGeometries([kind(F, 0), kind(E, 1)]); g.boundingSphere = new THREE.Sphere(V(0, 1, 0), 1.6); return (bodyGeo[team] = g);
+  const kind = (L, k) => { const q = mergeGeometries(L.map(o => o.index ? o.toNonIndexed() : o)); q.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count).fill(k), 1)); return q; }, g = mergeGeometries([kind(F, 0), kind(E, 1)]); g.boundingSphere = new THREE.Sphere(V(0, 1, 0), 1.6); lite = false; return (bodyGeo[id] = g);
 }
 const mats = [];
 function bodyMat(team) {
   if (mats[team]) return mats[team]; const m = (mats[team] = new THREE.MeshStandardMaterial({ map: A.tex['camo' + team], normalMap: A.tex.burlapN, vertexColors: true, side: THREE.DoubleSide }));
   m.onBeforeCompile = s => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aB; varying float vB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=aB;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB;').replace('#include <map_fragment>', 'diffuseColor.rgb*=mix(texture2D(map,vMapUv).rgb,vec3(1.),vB);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(.95,.82,vB);').replace('#include <normal_fragment_maps>', 'vec3 mapN=texture2D(normalMap,vNormalMapUv*mix(4.,1.,vB)).xyz*2.-1.; mapN.xy*=mix(.35,.4,vB); normal=normalize(tbn*mapN);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB;').replace('#include <map_fragment>', 'diffuseColor.rgb*=mix(texture2D(map,vMapUv).rgb*1.18,vec3(1.),vB);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(.95,.82,vB);').replace('#include <normal_fragment_maps>', 'vec3 mapN=texture2D(normalMap,vNormalMapUv*mix(4.,1.,vB)).xyz*2.-1.; mapN.xy*=mix(.35,.4,vB); normal=normalize(tbn*mapN);');
   }; m.customProgramCacheKey = () => 'soldat'; return m;
 }
 
 export class Body {
   constructor(team, scene) {
     this.scene = scene; this.J = {}; for (const k of JN) this.J[k] = V(...REST[k]); this.J.chest = V(); this.J.hr = V(1, 0, 0);
-    this.bones = BONES.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; }); this.mesh = new THREE.SkinnedMesh(bodyGeometry(team), bodyMat(team)); this.mesh.bind(new THREE.Skeleton(this.bones, INV), new THREE.Matrix4()); caster(this.mesh); this.mesh.receiveShadow = true; this.mesh.matrixAutoUpdate = false; this.mesh.boundingSphere = new THREE.Sphere(V(), 1.5); scene.add(this.mesh); this.gun = null; this.gunId = null; this.right = V(1, 0, 0);
+    this.bones = BONES.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; }); this.mesh = new THREE.SkinnedMesh(bodyGeometry(team), bodyMat(team)); this.mesh.bind(new THREE.Skeleton(this.bones, INV), new THREE.Matrix4()); caster(this.mesh); this.full = this.mesh.geometry; this.low = bodyGeometry(team, true); shadowProxy(this.mesh, this.low); this.mesh.receiveShadow = true; this.mesh.matrixAutoUpdate = false; this.mesh.boundingSphere = new THREE.Sphere(V(), 1.5); scene.add(this.mesh); this.gun = null; this.gunId = null; this.right = V(1, 0, 0);
   }
   setGun(id) { if (this.gunId === id) return; if (this.gun) this.scene.remove(this.gun); this.gunId = id; this.gun = id ? buildGunFar(id) : null; this.near = true; if (this.gun) { this.gun.visible = this.mesh.visible; this.scene.add(this.gun); } }
   apply() { for (let i = 0; i < BONES.length; i++) boneMatrix(this.bones[i].matrixWorld, this.J, BONES[i], i, this.right); this.mesh.boundingSphere.center.copy(this.J.C); }
-  /** Détails superflus de loin : ombre de l'arme au-delà de 25 m, arme d'un mort au-delà de 60 m. */
-  detail(cam, alive) { if (!this.gun) return; const k = cam.fov / 78, d = this.J.C.distanceToSquared(cam.position) * k * k, n = alive && d < 625; if (n !== this.near) { this.near = n; for (const m of this.gun.meshes) m.castShadow = n; } if (!alive) this.gun.visible = d < 3600; }
+  /** Détails superflus de loin : corps allégé au-delà de 14 m (à champ normal), ombre de l'arme au-delà de 25 m, arme d'un mort au-delà de 60 m. */
+  detail(cam, alive) { const k = cam.fov / 78, d = this.J.C.distanceToSquared(cam.position) * k * k; this.mesh.geometry = d < 200 ? this.full : this.low; if (!this.gun) return; const n = alive && d < 625; if (n !== this.near) { this.near = n; for (const m of this.gun.meshes) m.castShadow = n; } if (!alive) this.gun.visible = d < 3600; }
   show(v) { this.mesh.visible = v; if (this.gun) this.gun.visible = v; }
-  dispose() { this.scene.remove(this.mesh); if (this.gun) this.scene.remove(this.gun); this.mesh.skeleton.dispose(); }
+  dispose() { proxies.splice(proxies.indexOf(this.mesh), 1); this.scene.remove(this.mesh); if (this.gun) this.scene.remove(this.gun); this.mesh.skeleton.dispose(); }
 }
 
 /** IK à deux segments : place l'articulation m entre a et c. */
@@ -87,8 +111,16 @@ function ik(a, c, l1, l2, pole, m) { const d = _x.subVectors(c, a); let L = d.le
 const STICKS = []; const stick = (...p) => { for (let i = 0; i < p.length; i += 2) STICKS.push([p[i], p[i + 1], restJ[p[i]].distanceTo(restJ[p[i + 1]])]); };
 stick('P', 'C', 'C', 'N', 'N', 'D', 'P', 'N', 'C', 'D', 'shL', 'shR', 'N', 'shL', 'N', 'shR', 'C', 'shL', 'C', 'shR', 'P', 'shL', 'P', 'shR', 'shL', 'elL', 'elL', 'haL', 'shR', 'elR', 'elR', 'haR', 'hipL', 'hipR', 'P', 'hipL', 'P', 'hipR', 'C', 'hipL', 'C', 'hipR', 'shL', 'hipR', 'shR', 'hipL', 'hipL', 'knL', 'knL', 'anL', 'hipR', 'knR', 'knR', 'anR', 'anL', 'toL', 'anR', 'toR', 'D', 'shL', 'D', 'shR');
 
+// Coup de pelle, en repère du soldat [droite, haut, avant] : [instant, poignée, fer]
+const DIG = [[0, [0.2, 1.02, 0.08], [0.02, 0.5, 0.85]], [0.34, [0.16, 1.04, 0.26], [0.02, 0.1, 0.72]], [0.5, [0.14, 0.82, 0.32], [0, -0.12, 0.82]], [0.7, [0.22, 0.86, 0.04], [-0.04, 0.5, 0.9]], [0.86, [0.16, 1.04, 0.12], [-0.72, 0.98, 0.6]], [1, [0.2, 1.02, 0.08], [0.02, 0.5, 0.85]]];
+const _b = V(), _b0 = V(0, 0, -1);
+/** Interpole une suite d'images clés [t, ...valeurs]. */
+export function keys(K, t) { let i = 0; while (i < K.length - 2 && t > K[i + 1][0]) i++; const a = K[i], b = K[i + 1], k = smooth(0, 1, (t - a[0]) / (b[0] - a[0])); return a.slice(1).map((v, j) => Array.isArray(v) ? v.map((q, n) => lerp(q, b[j + 1][n], k)) : lerp(v, b[j + 1], k)); }
+const shovelAt = t => keys(DIG, t);
+
 export const EYE = [1.64, 1.1, 0.42];
 let nid = 0;
+const NOREZ = new Set(['tank', 'véhicule', 'écrasé', 'repli', 'incendie']); // blessures sans retour
 export class Soldier {
   constructor(team, name, R) {
     this.id = nid++; this.team = team; this.name = name; this.R = R; this.pos = V(); this.vel = V(); this.yaw = 0; this.pitch = 0; this.stance = 0; this.sk = 0; this.pk = 0; this.wish = V(); this.sprint = false; this.alive = false; this.hp = 100; this.k = 0; this.d = 0; this.score = 0; this.caps = 0; this.built = 0; this.eye = V(); this.phase = rand(6); this.cls = 'assaut'; this.slots = []; this.cur = 0; this.ads = 0; this.aiming = false; this.ground = true; this.vy = 0; this.body = null; this.leg = 0; this.lastHit = 0; this.recoil = 0; this.throwT = 0; this.corpses = [];
@@ -99,7 +131,7 @@ export class Soldier {
   loadout(cls, prim, side) { this.cls = cls; const C = CLASSES[cls], mk = id => ({ id, ammo: W[id].mag, res: W[id].res }); this.slots = [mk(prim || pick(C.prim)), mk(side || pick(['p38', 'glock']))]; if (C.g1 === 'rpg') this.slots.push(mk('rpg')); this.cur = 0; this.g = { [C.g1]: GADGET[C.g1].n, [C.g2]: GADGET[C.g2].n }; this.nades = 2; this.supplies = 10; }
   spawn(x, z, yaw) {
     if (this.body) { G.corpses.push(this.body); if (G.corpses.length > 14) G.corpses.shift().dispose(); } this.body = new Body(this.team, this.R.scene);
-    this.pos.set(x, G.terrain.height(x, z), z); this.vel.set(0, 0, 0); this.vy = 0; this.yaw = yaw; this.pitch = 0; this.hp = 100; this.alive = true; this.rag = null; this.stance = 0; this.sk = this.pk = 0; this.reloadT = 0; this.fireT = 0.4; this.mantle = null; this.vehicle = null; this.lastHit = -99; this.hitters = {}; this.swapT = 0; this.spawnT = G.time; this.setSlot(0); this.pose(0.016);
+    this.pos.set(x, G.terrain.height(x, z), z); this.vel.set(0, 0, 0); this.vy = 0; this.yaw = yaw; this.pitch = 0; this.hp = 100; this.alive = true; this.rag = null; this.rez = false; this.rezBy = null; this.wake = null; this.climb = this.digK = 0; this.healing = this.building = false; this.stance = 0; this.sk = this.pk = 0; this.reloadT = 0; this.fireT = 0.4; this.mantle = null; this.vehicle = null; this.lastHit = -99; this.hitters = {}; this.swapT = 0; this.spawnT = G.time; this.setSlot(0); this.pose(0.016);
   }
   setSlot(i) { if (!this.slots[i]) return; if (i !== this.cur) { this.cur = i; this.reloadT = 0; this.swapT = 0.45; } this.body?.setGun(this.w.id); }
 
@@ -115,7 +147,7 @@ export class Soldier {
   }
 
   move(dt) {
-    const wd = G.world, T = G.terrain, p = this.pos; if (this.mantle) { const m = this.mantle; m.t += dt / m.dur; const k = Math.min(1, m.t), u = smooth(0, 0.62, k), f = smooth(0.35, 1, k); p.set(lerp(m.a.x, m.b.x, f), lerp(m.a.y, m.b.y, u), lerp(m.a.z, m.b.z, f)); this.vel.set(0, 0, 0); if (m.t >= 1) { this.mantle = null; this.vy = 0; } return; }
+    const wd = G.world, T = G.terrain, p = this.pos; if (this.mantle) { const m = this.mantle; m.t += dt / m.dur; const k = Math.min(1, m.t), u = smooth(0, 0.62, k), f = smooth(0.35, 1, k); p.set(lerp(m.a.x, m.b.x, m.out ? k : f), m.out ? lerp(m.a.y, m.b.y, k * k) + Math.sin(k * Math.PI) * 0.35 : lerp(m.a.y, m.b.y, u), lerp(m.a.z, m.b.z, m.out ? k : f)); this.vel.set(0, 0, 0); if (m.t >= 1) { this.mantle = null; this.vy = 0; } return; }
     const wet = T.mixAt(p.x, p.z, 1); let max = [this.sprint ? 6.1 : 4.05, 2.2, 0.95][this.stance] * (this.W?.move || 1) * (1 - wet * 0.14) * (this.aiming ? 0.55 : 1); let wire = false; wd.near(p.x, p.z, 0.3, b => { if (b.wire && Math.abs(b.y - p.y) < 1) { const dx = p.x - b.x, dz = p.z - b.z; if (Math.abs(dx * b.c - dz * b.s) < b.hx && Math.abs(dx * b.s + dz * b.c) < b.hz + 0.1) wire = true; } });
     if (wire) { max *= 0.26; this.wireT = (this.wireT || 0) + dt; if (this.wireT > 0.6 && this.vel.lengthSq() > 0.2) { this.wireT = 0; this.damage(4, null, 'barbelés', V(0, 0, 0)); G.audio.at('metal', p, 0.3, { range: 20 }); if (!this.alive) return; } }
     const ac = this.ground ? 11 : 1.6; this.vel.x = damp(this.vel.x, this.wish.x * max, ac, dt); this.vel.z = damp(this.vel.z, this.wish.z * max, ac, dt);
@@ -143,7 +175,7 @@ export class Soldier {
     if (by && by === G.player?.s && by !== this) G.hud.hit(this.hp <= 0, head); if (this === G.player?.s) G.player.onHurt(dmg, by, from); if (this.bot && by) this.bot.onHurt(by); if (this.hp <= 0) this.die(by, w, dir, head); else if (Math.random() < 0.25) G.audio.at('shout' + ((Math.random() * 3) | 0), this.pos, 0.5, { range: 45 });
   }
   die(by, w, dir, head) {
-    this.alive = false; this.hp = 0; this.d++; this.deadT = 0; this.vehicle = null; if (this.body.mesh.visible === false) { this.body.show(true); this.pose(0.016); } if (Math.random() < 0.6) G.audio.at('shout' + ((Math.random() * 3) | 0), this.pos, 0.7, { range: 60, rate: 0.85 });
+    this.rez = !this.vehicle && !NOREZ.has(w); this.rezBy = null; this.healing = this.building = false; this.climb = 0; this.digK = 0; this.wake = null; this.alive = false; this.hp = 0; this.d++; this.deadT = 0; this.vehicle = null; if (this.body.mesh.visible === false) { this.body.show(true); this.pose(0.016); } if (Math.random() < 0.6) G.audio.at('shout' + ((Math.random() * 3) | 0), this.pos, 0.7, { range: 60, rate: 0.85 });
     this.startRag(dir || V(0, 0, 0), head); if (settings.blood) G.fx.decal(V(this.pos.x, G.terrain.height(this.pos.x, this.pos.z), this.pos.z), G.terrain.normal(this.pos.x, this.pos.z, V()), rand(0.8, 1.3), null, true); G.onKill(this, by, w, head);
   }
   startRag(dir, head) { const J = this.J, pr = {}; const f = V(dir.x, dir.y, dir.z); if (f.length() > 6.5) f.setLength(6.5); const k = f.length() > 2 ? 1 : 1.6; for (const n of JN) { const h = (J[n].y - this.pos.y) / 1.7; pr[n] = J[n].clone().sub(V((this.vel.x * 0.8 + f.x * k * (head ? (n === 'D' ? 3 : 0.7) : 0.35 + h) + rand(-0.3, 0.3)), this.vy * 0.6 + f.y * k + (f.length() > 2 ? rand(1, 2.4) : 0), (this.vel.z * 0.8 + f.z * k * (head ? (n === 'D' ? 3 : 0.7) : 0.35 + h) + rand(-0.3, 0.3))).multiplyScalar(1 / 60)); } this.rag = { pr, t: 0, acc: 0 }; }
@@ -157,11 +189,19 @@ export class Soldier {
     J.hr.subVectors(J.shR, J.shL).normalize(); this.body.right.copy(J.hr); J.chest.lerpVectors(J.C, J.N, 0.5); const g = this.body.gun; if (g) { const f = V().subVectors(J.haR, J.elR).normalize(); g.quaternion.slerp(new THREE.Quaternion().setFromUnitVectors(V(0, 0, -1), V(f.x, f.y * 0.2, f.z).normalize()), 0.12); g.position.copy(J.haR); const m = G.terrain.height(g.position.x, g.position.z) + 0.05; if (g.position.y < m) g.position.y = m; }
   }
 
+  /** À terre mais encore récupérable par un camarade. */
+  get down() { return !this.alive && !!this.rez && !!this.rag && this.deadT < 15; }
+  /** Relevé par un camarade : repart couché, blessé, là où il est tombé. */
+  revive(by) {
+    if (!this.down) return false; const J = this.J, x = clamp(J.P.x, -PLAY_X, PLAY_X), z = clamp(J.P.z, -PLAY_Z, PLAY_Z); this.wake = { t: 0, J: Object.fromEntries(JN.map(n => [n, J[n].clone()])) };
+    this.pos.set(x, G.world.ground(x, z, J.P.y + 0.6), z); this.vel.set(0, 0, 0); this.vy = 0; this.alive = true; this.hp = 45; this.rag = null; this.rez = false; this.rezBy = null; this.stance = 2; this.pk = 1; this.sk = 0; this.reloadT = this.swapT = 0; this.fireT = 0.4; this.mantle = null; this.lastHit = G.time; this.hitters = {}; this.spawnT = G.time + 0.3; this.pitch = 0; this.setSlot(0); this.body.show(true); G.audio.at('build', this.pos, 0.5, { range: 25 }); if (this.bot) { const T = this.bot.supp; this.bot.reset(); this.bot.supp = T; this.bot.duck = 1.2; } G.onRevive?.(this, by); return true;
+  }
+
   /** Calcule la posture complète en coordonnées monde. */
   pose(dt) {
     const J = this.J, p = this.pos, T = G.terrain, s = Math.sin(this.yaw), c = Math.cos(this.yaw), F = V(-s, 0, -c), Rr = V(c, 0, -s), at = (o, r, u, f) => o.set(p.x + Rr.x * r + F.x * f, p.y + u, p.z + Rr.z * r + F.z * f);
-    this.sk = damp(this.sk, this.stance === 1 ? 1 : 0, 9, dt); this.pk = damp(this.pk, this.stance === 2 ? 1 : 0, 6.5, dt); const K = this.sk, Pk = this.pk; const sp = this.ground ? hyp(this.vel.x, this.vel.z) : 1.5; this.phase += dt * (sp < 0.15 ? 0 : 2.6 + sp * 1.52); const run = sat(sp / 5.5), spr = (this.spr = damp(this.spr || 0, this.sprint && sp > 3.6 ? 1 : 0, 9, dt)); this.ads = damp(this.ads, this.aiming ? 1 : 0, 12, dt); const mv = sp > 0.15 ? V(this.vel.x / sp, 0, this.vel.z / sp) : F, mf = mv.dot(F), mr = mv.dot(Rr), mt = this.mantle ? Math.sin(Math.min(1, this.mantle.t) * Math.PI) : 0;
-    const bob = Math.abs(Math.sin(this.phase)) * 0.045 * run, lean = lerp(0.07 + run * 0.13 + spr * 0.22 + K * 0.34 + mt * 0.5, 1.42, Pk), ph = lerp(lerp(0.93, 0.56, K) - bob - run * 0.03, 0.17, Pk), sway = Math.sin(this.phase) * 0.022 * run; at(J.P, sway, ph, -0.06 * K - 0.1 * Pk);
+    this.sk = damp(this.sk, this.stance === 1 ? 1 : 0, 9, dt); this.pk = damp(this.pk, this.stance === 2 ? 1 : 0, 6.5, dt); const K = this.sk, Pk = this.pk; const sp = this.ground ? hyp(this.vel.x, this.vel.z) : 1.5; this.phase += dt * (sp < 0.15 ? 0 : 2.6 + sp * 1.52); const run = sat(sp / 5.5), spr = (this.spr = damp(this.spr || 0, this.sprint && sp > 3.6 ? 1 : 0, 9, dt)); this.ads = damp(this.ads, this.aiming ? 1 : 0, 12, dt); const mv = sp > 0.15 ? V(this.vel.x / sp, 0, this.vel.z / sp) : F, mf = mv.dot(F), mr = mv.dot(Rr), mt = this.climb ? Math.sin(this.climb * Math.PI) * 0.8 : this.mantle ? Math.sin(Math.min(1, this.mantle.t) * Math.PI) : 0, dig = this.body.gunId === 'shovel' ? this.digK || 0 : -1;
+    const bob = Math.abs(Math.sin(this.phase)) * 0.045 * run, lean = lerp(0.07 + run * 0.13 + spr * 0.22 + K * 0.34 + mt * 0.5 + (dig >= 0 ? 0.22 + 0.4 * Math.sin(sat(dig / 0.7) * Math.PI) : 0) + (this.healing ? 0.3 : 0), 1.42, Pk), ph = lerp(lerp(0.93, 0.56, K) - bob - run * 0.03, 0.17, Pk), sway = Math.sin(this.phase) * 0.022 * run; at(J.P, sway, ph, -0.06 * K - 0.1 * Pk);
     const br = Math.sin(G.time * 1.7 + this.id) * 0.005, cl = Math.cos(lean), sl = Math.sin(lean), up = (o, b, l, lk = 1) => o.copy(b).addScaledVector(F, l * sl * lk).setY(b.y + l * cl); up(J.C, J.P, 0.23); up(J.N, J.C, 0.29, 1); J.N.y += br + Pk * 0.09; const hp = lerp(0, this.pitch * 0.5, 1 - Pk); J.D.copy(J.N).addScaledVector(F, 0.23 * lerp(Math.sin(lean * 0.3 - hp), 0.35, Pk)).setY(J.N.y + 0.23 * Math.cos(lean * 0.3 - hp)); if (this.recoil > 0.05) J.D.addScaledVector(F, -0.012 * this.recoil);
     const tw = Math.sin(this.phase) * 0.06 * run * (1 - this.ads), aim = 0.09; J.shR.copy(J.N).addScaledVector(Rr, 0.185).addScaledVector(F, -aim + tw); J.shR.y -= 0.05; J.shL.copy(J.N).addScaledVector(Rr, -0.175).addScaledVector(F, aim - tw); J.shL.y -= 0.05; J.hr.copy(Rr);
     // Jambes
@@ -172,13 +212,17 @@ export class Soldier {
     }
     // Arme et bras
     const g = this.body.gun, rl = this.reloadT > 0 ? Math.sin(sat(1 - this.reloadT / (this.reloadMax || 1)) * Math.PI) : 0, low = Math.max(spr, mt, this.swapT > 0 ? 0.7 : 0), pit = lerp(this.pitch, -0.45, low) - rl * 0.25, ya = this.yaw + low * 0.95 + (1 - this.ads) * 0.05, cp = Math.cos(pit), D = V(-Math.sin(ya) * cp, Math.sin(pit), -Math.cos(ya) * cp); const side = this.W?.side, rpg = this.w?.id === 'rpg', o = V().copy(J.shR).addScaledVector(D, side ? 0.46 : rpg ? 0.16 : 0.27).addScaledVector(Rr, side ? -0.13 : rpg ? 0 : -0.05); o.y += (side ? 0.03 : rpg ? 0.06 : 0.0) + this.ads * 0.04 - low * 0.2 - (1 - this.ads) * (1 - Pk) * 0.045; if (low) o.addScaledVector(Rr, -0.1 * low).addScaledVector(F, 0.06 * low); o.addScaledVector(D, -0.03 * this.recoil);
-    if (g) { g.position.copy(o); const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pit + this.recoil * 0.035, ya, rl * 0.35 + low * 0.25, 'YXZ')); g.quaternion.copy(q); J.haR.set(0, -0.05, 0.055).applyQuaternion(q).add(o); const m = g.userData.grip2; J.haL.set(-0.012, m[1] - 0.045, -m[0] + 0.075).applyQuaternion(q).add(o); if (rl > 0.02) J.haL.lerp(V().copy(J.C).addScaledVector(Rr, -0.1).addScaledVector(F, 0.2), rl * 0.85); if (this.throwT > 0) { const k = this.throwT; J.haL.copy(J.shL).addScaledVector(F, 0.45 * Math.cos(k * 5)).setY(J.shL.y + 0.35 * Math.sin(k * 6)); } } if (this.building) { const k = Math.abs(Math.sin(G.time * 7)); at(J.haR, 0.16, lerp(1.25, 0.5, k) * lerp(1, 0.7, K), 0.5); at(J.haL, -0.14, 0.62, 0.45); }
+    if (g) { g.position.copy(o); const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pit + this.recoil * 0.035, ya, rl * 0.35 + low * 0.25, 'YXZ')); g.quaternion.copy(q); J.haR.set(0, -0.05, 0.055).applyQuaternion(q).add(o); const m = g.userData.grip2; J.haL.set(-0.012, m[1] - 0.045, -m[0] + 0.075).applyQuaternion(q).add(o); if (rl > 0.02) J.haL.lerp(V().copy(J.C).addScaledVector(Rr, -0.1).addScaledVector(F, 0.2), rl * 0.85); if (this.throwT > 0) { const k = this.throwT; J.haL.copy(J.shL).addScaledVector(F, 0.45 * Math.cos(k * 5)).setY(J.shL.y + 0.35 * Math.sin(k * 6)); } } if (dig >= 0 && g) { const [H, B] = shovelAt(dig); at(J.haR, ...H); at(_b, ...B); _b.sub(J.haR).normalize(); g.quaternion.setFromUnitVectors(_b0, _b); g.position.copy(J.haR).addScaledVector(_b, 0.5); J.haL.copy(J.haR).addScaledVector(_b, 0.42); }
+    if (this.healing) { const k = 0.5 + 0.5 * Math.sin(G.time * 9); at(J.haR, 0.05, lerp(0.38, 0.27, k), 0.56); at(J.haL, -0.05, lerp(0.4, 0.29, k), 0.5); if (g) { g.position.copy(J.C).addScaledVector(F, -0.24); g.quaternion.setFromEuler(new THREE.Euler(0.9, this.yaw + 1.57, 0.4, 'YXZ')); } } if (this.climb) { const k = Math.sin(this.climb * 22) * 0.14; at(J.haR, 0.2, 1.62 + k, 0.42); at(J.haL, -0.2, 1.62 - k, 0.42); }
+    if (this.building) { const k = Math.abs(Math.sin(G.time * 7)); at(J.haR, 0.16, lerp(1.25, 0.5, k) * lerp(1, 0.7, K), 0.5); at(J.haL, -0.14, 0.62, 0.45); }
     ik(J.shR, J.haR, L_UA, L_FA, V(Rr.x * 0.75 - F.x * 0.2, -1, Rr.z * 0.75 - F.z * 0.2), J.elR); ik(J.shL, J.haL, L_UA, L_FA, V(-Rr.x * 0.5, -1, -Rr.z * 0.5), J.elL); J.chest.lerpVectors(J.C, J.N, 0.5); this.body.right.copy(Rr); this.throwT = Math.max(0, this.throwT - dt);
+    if (this.wake) { const w = this.wake, k = smooth(0, 1, (w.t += dt) / 0.7); for (const n of JN) J[n].lerpVectors(w.J[n], _b.copy(J[n]), k); if (w.t > 0.7) this.wake = null; }
     const eh = lerp(lerp(EYE[0], EYE[1], K), EYE[2], Pk); this.eye.set(p.x, p.y + eh, p.z);
   }
   /** Conducteur ou servant assis : corps masqué. */
   update(dt) {
     if (!this.alive) { this.deadT += dt; if (this.rag && this.rag.t < 5) { this.ragdoll(dt); this.body?.apply(); } this.body?.detail(this.R.camera, false); return; }
+    if (this.vehicle?.board?.s === this) { this.vehicle.climb(dt); return; }
     if (this.vehicle) { this.pos.copy(this.vehicle.pos); this.eye.copy(this.vehicle.pos).setY(this.vehicle.pos.y + 2.2); this.J.chest.copy(this.eye); return; } this.tickWeapon(dt); this.move(dt); if (!this.alive) return; if (G.time - this.lastHit > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + 9 * dt); this.pose(dt); this.body.apply(); this.body.detail(this.R.camera, true);
   }
   hitTest(o, d, max) {

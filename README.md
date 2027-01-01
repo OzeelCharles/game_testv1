@@ -6,6 +6,8 @@ FPS de guerre de tranchées dans le navigateur : 10 contre 10 (vous + 19 bots), 
 
 Double-cliquez sur `jouer.bat` (Node.js requis). Il ouvre le jeu dans Chrome ou Edge sur la carte graphique dédiée. Sinon, lancez `node server.mjs` puis ouvrez <http://localhost:8080>. Les commandes sont dans le menu du jeu et s'adaptent à votre clavier (AZERTY/QWERTY).
 
+Maintenez E près d'un camarade à terre pour le relever. Vous pouvez aussi être relevé : attendez, ou appuyez sur Espace pour vous redéployer.
+
 Mode photo : touche P (caméra libre, pause/ralenti, enregistrement d'image).
 
 ## Code
@@ -26,8 +28,20 @@ Mode photo : touche P (caméra libre, pause/ralenti, enregistrement d'image).
 
 ## Tests
 
-`npm install` puis `npm test` (joue réellement au clavier et à la souris dans Chrome). Mesures : `node tests/perf.mjs`, résultats dans `docs/`.
+`npm install` puis `npm test` (joue réellement au clavier et à la souris dans Chrome). Mesures : `node tests/perf.mjs`, résultats dans `docs/`. Jouabilité : `docs/GAMEPLAY.md`. Assets Unity (facultatif) : `docs/ASSETS_UNITY.md`.
 
 ## Crédits
 
-Textures, ciel et quelques modèles : [Poly Haven](https://polyhaven.com) (CC0). [Three.js](https://threejs.org) (MIT). Le reste (soldats, blindés, armes, sons) est généré par le code.
+[Three.js](https://threejs.org) (MIT). Soldats, blindés, PKM, pistolet-mitrailleur, Glock, sons et effets sont générés par le code.
+
+Textures, ciel et modèles de décor : [Poly Haven](https://polyhaven.com) ([CC0](https://polyhaven.com/license)). Modèles allégés avec Blender : [covered_car](https://polyhaven.com/a/covered_car) (MP), [rock_09](https://polyhaven.com/a/rock_09) (Jenelle van Heerden), [cement_bag](https://polyhaven.com/a/cement_bag) (PierreB3D), [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01) (Rico Cilliers), [tree_stump_01](https://polyhaven.com/a/tree_stump_01) (Rob Tuytel), [wooden_military_crate](https://polyhaven.com/a/wooden_military_crate) (Prabhjinder Singh), [rusted_spade_01](https://polyhaven.com/a/rusted_spade_01) (Blemonade). Toile des sacs : [hessian_230](https://polyhaven.com/a/hessian_230) (colormass, Rico Cilliers).
+
+Armes, converties en glTF et allégées avec Blender :
+
+| Dossier (`assets/models/`) | Modèle et auteur | Licence affichée sur la page |
+| --- | --- | --- |
+| `akm` (AKM, RPK) | [AKM](https://opengameart.org/content/akm), LonesomeDucky | CC0 |
+| `m4` | [M4A1 Assault Rifle](https://opengameart.org/content/m4a1-assault-rifle), publié par nisu, qui cite 3dmodelscc0.com comme source | CC0 |
+| `g3`, `svd` | [Various small arms](https://opengameart.org/content/various-small-arms-assault-rifles-sniper-pistol), Tabasco | CC0 et [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/) ; l'auteur ajoute le 15/12/2023 « Putting these in the public domain » |
+| `shotgun` | [Remington 870](https://opengameart.org/content/shotgun-1), MikeMoon | CC0 |
+| `rpg` | [Low poly RPG7](https://opengameart.org/content/low-poly-rpg7), Lucian Pavel | CC0 |

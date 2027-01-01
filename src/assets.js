@@ -7,8 +7,8 @@ import { rng, fbm, sat } from './core.js';
 export const A = { tex: {}, models: {}, layers: null, sky: null, sunDir: new THREE.Vector3() };
 
 const GROUND = ['brown_mud_03', 'brown_mud_leaves_01', 'burned_ground_01', 'excavated_soil_wall', 'rubble'];
-const SURF = ['old_planks_02', 'damaged_plaster', 'broken_brick_wall', 'cracked_concrete_wall', 'green_metal_rust', 'rusty_metal_02', 'roof_slates_02', 'bark_brown_02'];
-const MODELS = ['bolt_action_rifle_7_62', 'service_pistol', 'ammo_box', 'old_military_crate', 'metal_jerrycan_green', 'old_tyre', 'concrete_road_barrier_02', 'Barrel_01'];
+const SURF = ['old_planks_02', 'damaged_plaster', 'broken_brick_wall', 'cracked_concrete_wall', 'green_metal_rust', 'rusty_metal_02', 'roof_slates_02', 'bark_brown_02', 'hessian_230'];
+const MODELS = ['bolt_action_rifle_7_62', 'service_pistol', 'ammo_box', 'old_military_crate', 'metal_jerrycan_green', 'old_tyre', 'concrete_road_barrier_02', 'Barrel_01', 'akm', 'm4', 'g3', 'svd', 'shotgun', 'rpg', 'covered_car', 'rock_09', 'cement_bag', 'dry_branches_medium_01', 'tree_stump_01', 'wooden_military_crate', 'rusted_spade_01'];
 
 const img = url => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('Image introuvable : ' + url)); i.src = url; });
 
@@ -42,6 +42,8 @@ function makeProcedural() {
   const weave = (x, y) => { const a = Math.sin(x * Math.PI / 2) * 0.5 + 0.5, b = Math.sin(y * Math.PI / 2) * 0.5 + 0.5; return ((x >> 1) + (y >> 1)) & 1 ? a : b; };
   T.burlap = canvasTex(256, 256, (g, w, h) => pixels(g, w, h, (x, y) => { const n = tileN(x, y, 5, w), k = 0.62 + 0.24 * weave(x, y) + n * 0.45; return [150 * k, 128 * k, 92 * k]; }));
   T.burlapN = canvasTex(256, 256, (g, w, h) => pixels(g, w, h, (x, y) => { const H = (a, b) => weave(a & 255, b & 255) * 0.8 + tileN(a & 255, b & 255, 8, w, 2) * 2; return [128 + 60 * (H(x - 1, y) - H(x + 1, y)), 128 + 60 * (H(x, y + 1) - H(x, y - 1)), 235]; }), { srgb: false });
+  // Géotextile sous treillis soudé (bastions)
+  T.hesco = canvasTex(256, 256, (g, w, h) => { pixels(g, w, h, (x, y) => { const n = tileN(x, y, 4, w), d = Math.min(x & 31, y & 31, 31 - (x & 31), 31 - (y & 31)), k = (0.7 + n * 0.6 + 0.12 * weave(x, y)) * (0.72 + 0.28 * sat(d / 9)); return [138 * k, 124 * k, 96 * k]; }); g.lineWidth = 2.2; for (let i = 0; i <= 8; i++) for (const [c, o] of [['rgba(20,17,13,.55)', 2], ['rgb(150,146,136)', 0]]) { g.strokeStyle = c; g.beginPath(); g.moveTo(i * 32 + o, 0); g.lineTo(i * 32 + o, h); g.moveTo(0, i * 32 + o); g.lineTo(w, i * 32 + o); g.stroke(); } });
   const camo = (pal, seed) => canvasTex(256, 256, (g, w, h) => pixels(g, w, h, (x, y) => {
     const px = x & ~1, py = y & ~1; const n = tileN(px + seed, py, 6, w, 3), m = tileN(px, py + seed * 3, 9, w, 3);
     const c = n > 0.16 ? pal[0] : n < -0.17 ? pal[1] : m > 0.1 ? pal[2] : pal[3];
@@ -68,8 +70,8 @@ function makeProcedural() {
   T.treeline = canvasTex(1024, 256, (g, w, h) => {
     g.clearRect(0, 0, w, h); const r = rng(9);
     const br = (x, y, a, l, t) => { if (l < 5) return; const X = x + Math.cos(a) * l, Y = y + Math.sin(a) * l; g.lineWidth = t; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); const n = 2 + (r() < 0.4 ? 1 : 0); for (let i = 0; i < n; i++) br(X, Y, a + (r() - 0.5) * 1.3, l * (0.62 + r() * 0.2), t * 0.66); };
-    g.strokeStyle = '#1b1814'; for (let i = 0; i < 46; i++) br(r() * w, h, -Math.PI / 2 + (r() - 0.5) * 0.2, 26 + r() * 38, 3 + r() * 2);
-    g.fillStyle = '#1b1814'; for (let i = 0; i < 260; i++) { g.beginPath(); g.ellipse(r() * w, h, 8 + r() * 24, 6 + r() * 26, 0, 0, 7); g.fill(); }
+    g.strokeStyle = '#5c5c5e'; for (let i = 0; i < 46; i++) br(r() * w, h, -Math.PI / 2 + (r() - 0.5) * 0.2, 26 + r() * 38, 3 + r() * 2);
+    g.fillStyle = '#5c5c5e'; for (let i = 0; i < 260; i++) { g.beginPath(); g.ellipse(r() * w, h, 8 + r() * 24, 6 + r() * 26, 0, 0, 7); g.fill(); }
   });
   T.treeline.wrapT = THREE.ClampToEdgeWrapping;
   // Impact

@@ -74,4 +74,4 @@ export class Batch {
     for (let w = 0; w < 2; w++) { const q = w ? this.far : this.m; q.count = n[w]; for (const [t, s] of [[q.instanceMatrix, 16], [q.instanceColor, 3]]) { t.clearUpdateRanges(); t.addUpdateRange(0, n[w] * s); t.needsUpdate = n[w] > 0; } }
   }
 }
-Batch.lods = [];
+Batch.lods = []; Batch.all = false; // all : afficher aussi les lots vides (préchauffage)

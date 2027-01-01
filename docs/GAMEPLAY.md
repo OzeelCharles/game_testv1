@@ -52,3 +52,39 @@ Le combat coûte donc un peu plus cher qu'avant (une cinquantaine d'appels de de
 - PKM, pistolet-mitrailleur et Glock sont encore générés par le code ; mains simples, galets du char unis, planches répétitives.
 - C reste parfois imprenable sur 10 minutes (graine 2).
 - Le ressenti en vraie partie (difficulté, durée de réanimation, fréquence des grenades : 22 à 28 éliminations en 10 min, contre 1 à 6) est à juger en jouant : seuls des essais automatiques ont été faits.
+
+# Deuxième lot : ruines, bases, météo, 32 contre 32
+
+**Règles**
+- Bases : aucun dégât ennemi dans sa propre base tant qu'on n'en tire pas (protection levée 8 s). Six secondes dans la base adverse déclenchent un tir de barrage. Un véhicule ne se ravitaille que s'il est protégé.
+- Camp au choix entre deux vies : le joueur échange sa place avec un bot, les effectifs restent égaux.
+- Plus de 16 contre 16 : carte de 384 m, cinq secteurs, quatre blindés par camp.
+- Mitrailleuse fixe : 200 coups, puis 100 contre 2 matériaux. Mortier portatif : 12 obus.
+
+**Bâtiments** : chaque destruction recalcule les appuis. Un mur doit reposer sur une assise debout, un plancher sur deux côtés, un toit sur deux murs opposés ou trois côtés. Sinon il tombe et peut enfoncer l'étage du dessous. Le soubassement reste toujours debout.
+
+**Carte** : relief et buttes symétriques. Le secteur B, décalé de 5,5 m vers la Légion, est revenu au centre.
+
+## Équilibrage
+
+Mesures de l'agent (10 contre 10, parties de 10 min entre bots : 24 avant, 12 après), faites avant les nouvelles bases et le déplacement de B.
+
+| | Avant | Après |
+| --- | --- | --- |
+| Première arme (AKM), % des morts | 15,9 | 13,8 |
+| Mortier + artillerie, % des morts | 11,4 | 7,7 |
+| RPK / PKM, % des morts | 3,9 / 4,1 | 9,4 / 7,3 |
+| Soutien : temps passé à fortifier | 11,3 % | 22,8 % |
+| Génie : temps passé à chasser les blindés | 19,8 % | 22,2 % |
+
+Renforts perdus par minute, Garde / Légion : 21,9 / 15,1 avec l'ancien B, 19,3 / 18,5 avec le nouveau (6 parties de 10 min).
+
+Blocage rare corrigé : un bot descendu exactement au centre d'un blindé produisait une division par zéro qui figeait la partie.
+
+## Performances de ce lot
+
+Haute, 1920x1080, RTX 5060 Laptop : 135 à 144 i/s en 10 contre 10 (combat et lunette), jusqu'à 103 lors d'une série isolée. En 32 contre 32 : 76 à 127 i/s en moyenne, avec des passages sous 60 i/s (7 à 8 % des images en combat et à la lunette).
+
+## Reste à juger en jouant
+
+Recul des armes, Mosin mortel au torse, réparation des blindés (les bots ne réparent pas), 32 contre 32 complet de 20 min.

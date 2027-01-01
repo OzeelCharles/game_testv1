@@ -7,8 +7,9 @@ import { rng, fbm, sat } from './core.js';
 export const A = { tex: {}, models: {}, layers: null, sky: null, sunDir: new THREE.Vector3() };
 
 const GROUND = ['brown_mud_03', 'brown_mud_leaves_01', 'burned_ground_01', 'excavated_soil_wall', 'rubble'];
-const SURF = ['old_planks_02', 'damaged_plaster', 'broken_brick_wall', 'cracked_concrete_wall', 'green_metal_rust', 'rusty_metal_02', 'roof_slates_02', 'bark_brown_02', 'hessian_230'];
+const SURF = ['old_planks_02', 'damaged_plaster', 'broken_brick_wall', 'cracked_concrete_wall', 'green_metal_rust', 'rusty_metal_02', 'roof_slates_02', 'bark_brown_02', 'hessian_230', 'rough_plaster_broken', 'stacked_brick_wall', 'clay_roof_tiles_02', 'corrugated_iron_02', 'concrete_block_wall', 'brown_mud_03'];
 const MODELS = ['bolt_action_rifle_7_62', 'service_pistol', 'ammo_box', 'old_military_crate', 'metal_jerrycan_green', 'old_tyre', 'concrete_road_barrier_02', 'Barrel_01', 'akm', 'm4', 'g3', 'svd', 'shotgun', 'rpg', 'covered_car', 'rock_09', 'cement_bag', 'dry_branches_medium_01', 'tree_stump_01', 'wooden_military_crate', 'rusted_spade_01'];
+const GLB = ['t72', 'painted_wooden_table', 'painted_wooden_chair_01', 'painted_wooden_cabinet', 'barrel_stove', 'old_bed_frame', 'painted_wooden_shelves'];
 
 const img = url => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('Image introuvable : ' + url)); i.src = url; });
 
@@ -66,6 +67,15 @@ function makeProcedural() {
       g.strokeStyle = `rgb(${(132 * k) | 0},${(116 * k) | 0},${(70 * k) | 0})`; g.lineWidth = 1.4 + r() * 1.7; g.beginPath(); g.moveTo(x, h); g.quadraticCurveTo(x + b * 0.2, h - H * 0.6, x + b, h - H); g.stroke();
     }
   }, { repeat: false });
+  // Planche de végétation : écorce | sapin | feuillage roussi | ronces sèches
+  T.flore = canvasTex(1024, 512, (g, w, h) => {
+    g.clearRect(0, 0, w, h); const r = rng(77); for (let y = 0; y < h; y += 2) for (let x = 0; x < 56; x += 2) { const k = 0.5 + r() * 0.5; g.fillStyle = `rgb(${(78 * k) | 0},${(64 * k) | 0},${(50 * k) | 0})`; g.fillRect(x, y, 2, 2); }
+    const ln = (x, y, a, l, t, c) => { const X = x + Math.cos(a) * l, Y = y + Math.sin(a) * l; g.strokeStyle = c; g.lineWidth = t; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); return [X, Y]; };
+    const ne = (x, y, a, L) => { for (let i = 0; i < L; i += 2.2) { const X = x + Math.cos(a) * i, Y = y + Math.sin(a) * i, k = 0.55 + r() * 0.6, l = (13 + r() * 9) * (1 - i / L * 0.5); for (const s of [-1, 1]) ln(X, Y, a + s * (0.75 + r() * 0.35), l, 2.2, `rgb(${(58 * k) | 0},${(72 * k) | 0},${(44 * k) | 0})`); } ln(x, y, a, L, 3, '#3d3226'); };
+    ne(224, 508, -1.57, 480); for (let i = 0; i < 15; i++) { const y = 480 - i * 30, L = (135 - i * 7) * (0.75 + r() * 0.35); for (const s of [-1, 1]) ne(224, y, s > 0 ? -0.55 - r() * 0.15 : -2.59 + r() * 0.15, L); }
+    const br = (x, y, a, l, t, x0, x1, leaf) => { if (l < 17 || x < x0 || x > x1 || y < 6) return; const [X, Y] = ln(x, y, a, l, t, '#4a3d30'); if (leaf && l < 40) for (let i = 0; i < 2; i++) { const k = 0.55 + r() * 0.6, q = r(), px = Math.min(x1, Math.max(x0, X + (r() - 0.5) * 30)), py = Math.max(8, Y + (r() - 0.5) * 30); g.fillStyle = q < 0.5 ? `rgb(${(96 * k) | 0},${(88 * k) | 0},${(46 * k) | 0})` : q < 0.8 ? `rgb(${(124 * k) | 0},${(84 * k) | 0},${(44 * k) | 0})` : `rgb(${(70 * k) | 0},${(78 * k) | 0},${(44 * k) | 0})`; g.beginPath(); g.ellipse(px, py, 7, 3.4, r() * 6.28, 0, 7); g.fill(); } for (let i = 0; i < 3; i++) br(X, Y, a + (r() - 0.5) * 1.5, l * (0.6 + r() * 0.25), Math.max(1.6, t * 0.68), x0, x1, leaf); };
+    for (let i = 0; i < 2; i++) br(535, 510, -1.57 + (i - 0.5) * 0.45, 130, 6, 394, 676, true); for (let i = 0; i < 4; i++) br(855 + (i - 1.5) * 26, 511, -1.57 + (i - 1.5) * 0.36, 112, 4.2, 700, 1012, false);
+  }, { repeat: false });
   // Silhouettes d'arbres morts pour l'horizon
   T.treeline = canvasTex(1024, 256, (g, w, h) => {
     g.clearRect(0, 0, w, h); const r = rng(9);
@@ -76,6 +86,12 @@ function makeProcedural() {
   T.treeline.wrapT = THREE.ClampToEdgeWrapping;
   // Impact
   T.decal = canvasTex(64, 64, (g, w, h) => pixels(g, w, h, (x, y) => { const u = x / 32 - 1, v = y / 32 - 1, r = Math.sqrt(u * u + v * v) + fbm(u * 4, v * 4, 3) * 0.35; const a = sat((0.75 - r) * 2.2); const c = r < 0.28 ? 8 : 70; return [c, c * 0.92, c * 0.85, a * 255]; }), { repeat: false });
+}
+
+/** Corps du soldat : en-tête JSON, puis par niveau de détail sommets (position, normale, uv), index, os, poids, ombrage et pièce. */
+function readBody(buf) {
+  const n = new DataView(buf).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), b = 4 + n;
+  return H.map(h => { let o = b + h.o; const take = (T, c) => { const a = new T(buf, o, c); o += a.byteLength; return a; }; return { n: h.n, v: take(Float32Array, h.n * 8), idx: take(Uint32Array, h.t), si: take(Uint8Array, h.n * 4), sw: take(Uint8Array, h.n * 4), ao: take(Uint8Array, h.n * 2) }; });
 }
 
 /** Position du soleil : pixel le plus lumineux du ciel HDR. */
@@ -89,13 +105,16 @@ function findSun(t) {
 }
 
 export async function loadAssets(onProgress) {
-  const total = GROUND.length * 3 + SURF.length * 3 + MODELS.length + 1; let done = 0;
+  const total = GROUND.length * 3 + SURF.length * 3 + MODELS.length + GLB.length + 4; let done = 0;
   const tick = () => onProgress(++done / total);
   const tl = new THREE.TextureLoader(), gl = new GLTFLoader();
   const jobs = [];
   jobs.push(layerArray('diff', true, 1024, tick).then(t => (A.gDiff = t)), layerArray('nor', false, 1024, tick).then(t => (A.gNor = t)), layerArray('arm', false, 1024, tick).then(t => (A.gArm = t)));
   for (const n of SURF) for (const s of ['diff', 'nor', 'arm']) jobs.push(tl.loadAsync(`assets/tex/${n}_${s}.jpg`).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (s === 'diff') t.colorSpace = THREE.SRGBColorSpace; A.tex[`${n}_${s}`] = t; tick(); }));
   for (const n of MODELS) jobs.push(gl.loadAsync(`assets/models/${n}/${n}.gltf`).then(m => { A.models[n] = m.scene; tick(); }));
+  for (const n of GLB) jobs.push(gl.loadAsync(`assets/models/${n}/${n}.glb`).then(m => { A.models[n] = m.scene; tick(); }));
+  for (const s of ['diff', 'nor']) jobs.push(tl.loadAsync(`assets/models/soldat/soldat_${s}.jpg`).then(t => { t.anisotropy = 8; if (s === 'diff') t.colorSpace = THREE.SRGBColorSpace; A.tex['soldat_' + s] = t; tick(); }));
+  jobs.push(fetch('assets/models/soldat/soldat.bin').then(r => { if (!r.ok) throw new Error('Modèle introuvable : soldat'); return r.arrayBuffer(); }).then(b => { A.soldat = readBody(b); tick(); }));
   jobs.push(new HDRLoader().loadAsync('assets/sky.hdr').then(t => { t.mapping = THREE.EquirectangularReflectionMapping; A.sky = t; A.sunDir.copy(findSun(t)); tick(); }));
   await Promise.all(jobs);
   makeProcedural();

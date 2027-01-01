@@ -43,7 +43,7 @@ export class AudioSys {
     for (let k = 0; k < 3; k++) { let ph = 0, a = 0, b = 0, a2 = 0, b2 = 0; this.synth('shout' + k, 0.5 + k * 0.14, (t, sr) => { const f0 = (165 + k * 22) * (1 + 0.25 * Math.sin(t * 9 + k) - t * 0.35); ph += f0 / sr; const s = ((ph % 1) * 2 - 1) * 0.7 + N() * 0.22, w = 6.283 * (640 + 210 * Math.sin(t * 13 + k * 2)) / sr, w2 = 6.283 * 1500 / sr; a += w * (s - a * 0.22 - b); b += w * a; a2 += w2 * (s - a2 * 0.3 - b2); b2 += w2 * a2; return (a + a2 * 0.4) * Math.min(1, t * 26) * E(-t * 3.2) * (0.55 + 0.45 * Math.abs(Math.sin(t * 11 + k))); }, 0.55); }
   }
   ambience() {
-    const c = this.ctx, s = c.createBufferSource(); s.buffer = this.buf.noise; s.loop = true; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420; const g = c.createGain(); g.gain.value = 0.1; s.connect(f).connect(g).connect(this.bus); s.start(); this.wind = g; this.windF = f;
+    const c = this.ctx, s = c.createBufferSource(); s.buffer = this.buf.noise; s.loop = true; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420; const g = c.createGain(); g.gain.value = 0.1; s.connect(f).connect(g).connect(this.bus); s.start(); this.wind = g; this.windF = f; const p = c.createBufferSource(), ph = c.createBiquadFilter(), pl = c.createBiquadFilter(), pg = c.createGain(); p.buffer = this.buf.noise; p.loop = true; p.playbackRate.value = 1.9; ph.type = 'highpass'; ph.frequency.value = 700; pl.type = 'lowpass'; pl.frequency.value = 7000; pg.gain.value = 0; p.connect(ph).connect(pl).connect(pg).connect(this.bus); p.start(); this.rain = pg; this.rainF = pl;
     const dr = this.drone = c.createGain(); dr.gain.value = 0; for (const q of [41.2, 41.5, 61.8, 82.1]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = q; const lf = c.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 190; const gg = c.createGain(); gg.gain.value = 0.05; o.connect(lf).connect(gg).connect(dr); o.start(); } dr.connect(this.bus);
   }
   /** Joue un son positionné : distance, retard, panoramique et étouffement. */
@@ -69,6 +69,7 @@ export class AudioSys {
   setVolume(v) { if (this.master) this.master.gain.value = v; }
   update(dt) {
     if (!this.ctx) return; this.drone.gain.setTargetAtTime(G.state === 'play' ? 0 : 0.5, this.ctx.currentTime, 0.8); this.wind.gain.setTargetAtTime(0.085 + 0.05 * Math.sin(G.time * 0.31) + 0.03 * Math.sin(G.time * 0.83), this.ctx.currentTime, 0.4);
+    const X = G.wx; if (X) { this.rain.gain.setTargetAtTime(X.rain * (X.dry ? 0.16 : 0.34), this.ctx.currentTime, 0.3); this.rainF.frequency.setTargetAtTime(X.dry ? 1300 : 7000, this.ctx.currentTime, 0.2); }
     this.nextFar = (this.nextFar ?? 2) - dt; if (this.nextFar < 0) { this.nextFar = rand(1.2, 6); const a = rand(6.28); if (G.ears) this.at('far', V(G.ears.p.x + Math.cos(a) * 60, 5, G.ears.p.z + Math.sin(a) * 60), rand(0.6, 1.5), { delay: false, rate: rand(0.7, 1.15), range: 220 }); }
   }
 }

@@ -23,7 +23,7 @@ const inject = () => {
   P.end = () => { P.on = false; P.cur = null; return P.stats(); };
   P.play = (cls = 'assaut') => { G.api.toPlay(); G.hud.cls = cls; G.api.spawnPlayer(); G.player.s.damage = () => {}; G.api.input.locked = true; };
   P.put = (x, z, yaw, pitch = 0) => { const p = G.player.s; if (p.vehicle) { p.vehicle.exit(p); p.body.show(false); G.hud.vehicle(null); } p.pos.set(x, G.terrain.height(x, z), z); p.vel.set(0, 0, 0); p.mantle = null; G.player.yaw = yaw; G.player.pitch = pitch; };
-  P.gather = (x, z, R) => { let i = 0; for (const o of G.soldiers) { if (o === G.player.s || o.vehicle) continue; const a = i++ / 19 * 6.283, r = R * (0.5 + 0.5 * ((i * 7) % 5) / 4), sx = o.team ? 1 : -1, k = G.nav.free(x + sx * Math.abs(Math.cos(a)) * r, z + Math.sin(a) * r, 8); if (k < 0) continue; const X = k % 256 - 127.5, Z = ((k / 256) | 0) - 127.5; o.loadout(o.role); o.spawn(X, Z, o.team ? 1.57 : -1.57); o.bot.reset(); } };
+  P.gather = (x, z, R) => { let i = 0; for (const o of G.soldiers) { if (o === G.player.s || o.vehicle) continue; const a = i++ / (G.soldiers.length - 1) * 6.283, r = R * (0.5 + 0.5 * ((i * 7) % 5) / 4), sx = o.team ? 1 : -1, k = G.nav.free(x + sx * Math.abs(Math.cos(a)) * r, z + Math.sin(a) * r, 8); if (k < 0) continue; const X = k % G.nav.n - G.nav.n / 2 + 0.5, Z = ((k / G.nav.n) | 0) - G.nav.n / 2 + 0.5; o.loadout(o.role); o.spawn(X, Z, o.team ? 1.57 : -1.57); o.bot.reset(); } };
   const V3 = G.player.s.pos.clone().constructor; P.V = (x, y, z) => new V3(x, y, z);
   const t0 = G.world.trenches[0].p, sun = G.R.skySun, L = Math.hypot(sun.x, sun.z), clear = () => { P.tick = null; G.api.input.b = {}; G.api.input.k = {}; G.player.setTool(null); G.player.s.cur = 0; };
   P.hook = () => P.tick?.();

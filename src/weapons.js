@@ -7,26 +7,26 @@ import { G, V, rand, clamp, lerp, hyp, sat } from './core.js';
 
 // dmg : dégâts torse ; rpm ; mag ; res : réserve ; vel m/s ; spread degrés [visée, hanche] ; rec recul [vertical, horizontal]
 export const W = {
-  ak74: { name: 'AKM', cls: "Fusil d'assaut", dmg: 27, rpm: 650, mag: 30, res: 180, vel: 880, spread: [0.14, 2.1], rec: [0.62, 0.3], ads: 0.2, zoom: 1.35, reload: 2.5, auto: true, snd: 'rifle', move: 0.96, range: 90 },
-  m4: { name: 'M4A1', cls: "Fusil d'assaut", dmg: 25, rpm: 780, mag: 30, res: 180, vel: 900, spread: [0.11, 2.0], rec: [0.5, 0.34], ads: 0.18, zoom: 1.6, reload: 2.2, auto: true, snd: 'rifle2', move: 0.97, range: 90, optic: true },
-  fal: { name: 'G3A3', cls: 'Fusil de combat', dmg: 41, rpm: 480, mag: 20, res: 120, vel: 840, spread: [0.09, 2.8], rec: [1.15, 0.45], ads: 0.26, zoom: 1.6, reload: 2.7, auto: true, snd: 'heavy', move: 0.93, range: 130 },
-  smg: { name: 'PP-19 Vityaz', cls: 'Pistolet-mitrailleur', dmg: 22, rpm: 820, mag: 30, res: 210, vel: 420, spread: [0.24, 1.3], rec: [0.36, 0.26], ads: 0.14, zoom: 1.25, reload: 2.0, auto: true, snd: 'smg', move: 1.03, range: 45 },
-  shotgun: { name: 'Remington 870', cls: 'Fusil à pompe', dmg: 14, pellets: 9, rpm: 72, mag: 7, res: 42, vel: 390, spread: [1.7, 2.6], rec: [2.8, 0.8], ads: 0.2, zoom: 1.2, reload: 0.55, shell: true, snd: 'shotgun', pump: true, move: 0.98, range: 22 },
-  rpk: { name: 'RPK', cls: 'Fusil-mitrailleur', dmg: 27, rpm: 620, mag: 45, res: 270, vel: 960, spread: [0.16, 3.0], rec: [0.46, 0.28], ads: 0.28, zoom: 1.4, reload: 3.1, auto: true, snd: 'rifle', move: 0.9, range: 110 },
-  pkm: { name: 'PKM', cls: 'Mitrailleuse', dmg: 34, rpm: 690, mag: 100, res: 300, vel: 825, spread: [0.24, 4.2], rec: [0.66, 0.5], ads: 0.42, zoom: 1.3, reload: 5.4, auto: true, snd: 'heavy', move: 0.82, range: 130 },
-  svd: { name: 'SVD Dragunov', cls: 'Fusil de précision', dmg: 58, rpm: 210, mag: 10, res: 60, vel: 830, spread: [0.03, 4], rec: [1.9, 0.5], ads: 0.3, zoom: 4.2, reload: 2.9, snd: 'sniper', scope: true, move: 0.92, range: 300 },
-  mosin: { name: 'Mosin PU', cls: 'Fusil à verrou', dmg: 92, rpm: 46, mag: 5, res: 40, vel: 865, spread: [0.015, 4.5], rec: [3.2, 0.5], ads: 0.32, zoom: 4.8, reload: 3.2, snd: 'sniper', scope: true, bolt: true, move: 0.94, range: 400 },
+  ak74: { name: 'AKM', cls: "Fusil d'assaut", dmg: 30, rpm: 620, mag: 30, res: 180, vel: 880, spread: [0.14, 2.1], rec: [0.62, 0.3], ads: 0.2, zoom: 1.35, reload: 2.5, auto: true, snd: 'rifle', move: 0.96, range: 95 },
+  m4: { name: 'M4A1', cls: "Fusil d'assaut", dmg: 25, rpm: 760, mag: 30, res: 180, vel: 900, spread: [0.11, 2.0], rec: [0.5, 0.34], ads: 0.18, zoom: 1.6, reload: 2.2, auto: true, snd: 'rifle2', move: 0.97, range: 50, optic: true },
+  fal: { name: 'G3A3', cls: 'Fusil de combat', dmg: 40, rpm: 400, mag: 20, res: 120, vel: 840, spread: [0.09, 2.8], rec: [1.15, 0.45], ads: 0.26, zoom: 1.6, reload: 2.7, auto: true, snd: 'heavy', move: 0.93, range: 130 },
+  smg: { name: 'PP-19 Vityaz', cls: 'Pistolet-mitrailleur', dmg: 26, rpm: 820, mag: 30, res: 210, vel: 420, spread: [0.24, 1.3], rec: [0.36, 0.26], ads: 0.14, zoom: 1.25, reload: 2.0, auto: true, snd: 'smg', move: 1.03, range: 26 },
+  shotgun: { name: 'Remington 870', cls: 'Fusil à pompe', dmg: 16, pellets: 9, rpm: 78, mag: 7, res: 42, vel: 390, spread: [1.5, 2.4], rec: [2.8, 0.8], ads: 0.2, zoom: 1.2, reload: 0.55, shell: true, snd: 'shotgun', pump: true, move: 0.98, range: 22 },
+  rpk: { name: 'RPK', cls: 'Fusil-mitrailleur', dmg: 30, rpm: 600, mag: 60, res: 240, vel: 960, spread: [0.16, 3.0], rec: [0.42, 0.28], ads: 0.28, zoom: 1.4, reload: 3.5, auto: true, snd: 'rifle', move: 0.9, range: 110 },
+  pkm: { name: 'PKM', cls: 'Mitrailleuse', dmg: 34, rpm: 600, mag: 100, res: 300, vel: 825, spread: [0.34, 4.2], rec: [0.78, 0.58], ads: 0.42, zoom: 1.3, reload: 5.4, auto: true, snd: 'heavy', move: 0.82, range: 130 },
+  svd: { name: 'SVD Dragunov', cls: 'Fusil de précision', dmg: 60, rpm: 210, mag: 10, res: 60, vel: 830, spread: [0.03, 4], rec: [1.9, 0.5], ads: 0.3, zoom: 4.2, reload: 2.9, snd: 'sniper', scope: true, move: 0.92, range: 300 },
+  mosin: { name: 'Mosin PU', cls: 'Fusil à verrou', dmg: 105, rpm: 46, mag: 5, res: 40, vel: 865, spread: [0.015, 4.5], rec: [3.2, 0.5], ads: 0.32, zoom: 4.8, reload: 3.2, snd: 'sniper', scope: true, bolt: true, move: 0.94, range: 400 },
   p38: { name: 'P38', cls: 'Pistolet', dmg: 34, rpm: 330, mag: 8, res: 48, vel: 365, spread: [0.3, 1.4], rec: [1.3, 0.4], ads: 0.12, zoom: 1.15, reload: 1.6, snd: 'pistol', side: true, move: 1.05, range: 32 },
   glock: { name: 'Glock 17', cls: 'Pistolet', dmg: 25, rpm: 430, mag: 17, res: 68, vel: 375, spread: [0.32, 1.25], rec: [0.9, 0.35], ads: 0.12, zoom: 1.15, reload: 1.5, snd: 'pistol', side: true, move: 1.05, range: 32 },
   rpg: { name: 'RPG-7', cls: 'Lance-roquettes', dmg: 430, rpm: 30, mag: 1, res: 3, vel: 92, spread: [0.25, 2.2], rec: [3.5, 1], ads: 0.42, zoom: 1.5, reload: 3.9, snd: 'rocket', rocket: true, move: 0.85, range: 150 },
 };
 export const CLASSES = {
   assaut: { name: 'Assaut', prim: ['ak74', 'm4', 'fal'], g1: 'smoke', g2: 'med', desc: 'Fer de lance. Fumigènes et soins rapides.' },
-  soutien: { name: 'Soutien', prim: ['rpk', 'pkm', 'shotgun'], g1: 'ammo', g2: 'med', desc: 'Puissance de feu. Construit deux fois plus vite et ravitaille.' },
+  soutien: { name: 'Soutien', prim: ['rpk', 'pkm', 'shotgun'], g1: 'ammo', g2: 'med', g3: 'mortar', desc: 'Puissance de feu. Fortifie deux fois plus vite, ravitaille, porte un mortier.' },
   genie: { name: 'Génie', prim: ['smg', 'shotgun', 'ak74'], g1: 'rpg', g2: 'mine', desc: 'Antichar. RPG-7, mines et réparation des blindés.' },
   eclaireur: { name: 'Éclaireur', prim: ['svd', 'mosin', 'm4'], g1: 'drone', g2: 'smoke', desc: 'Tir de précision et drone FPV explosif.' },
 };
-export const GADGET = { smoke: { name: 'Fumigène', n: 2 }, med: { name: 'Trousse de soin', n: 3 }, ammo: { name: 'Munitions', n: 3 }, rpg: { name: 'RPG-7', n: 1 }, mine: { name: 'Mine antichar', n: 2 }, drone: { name: 'Drone FPV', n: 2 } };
+export const GADGET = { smoke: { name: 'Fumigène', n: 3 }, mortar: { name: 'Mortier', n: 1 }, med: { name: 'Trousse de soin', n: 3 }, ammo: { name: 'Munitions', n: 3 }, rpg: { name: 'RPG-7', n: 1 }, mine: { name: 'Mine antichar', n: 2 }, drone: { name: 'Drone FPV', n: 2 } };
 
 // ---------- Modèles : silhouettes extrudées, x vers l'avant, y vers le haut ----------
 const ext = (pts, w, b = 0.0035) => { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1]))); const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.001, w - b * 2), bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 3, curveSegments: 6 }); g.translate(0, 0, -(w - b * 2) / 2); return g.toNonIndexed ? (g.index ? g.toNonIndexed() : g) : g; };
@@ -159,7 +159,7 @@ export class Combat {
     const B = G.bullets, L = G.ears; let w = 0;
     for (let i = 0; i < B.length; i++) {
       const b = B[i]; b.age += dt; b.v.y -= 9.81 * dt; b.v.multiplyScalar(1 - 0.16 * dt); const sp = b.v.length(); b.d.copy(b.v).divideScalar(sp); let st = sp * dt; b.dist += st;
-      if (b.dist > 520 || Math.abs(b.p.x) > 200 || Math.abs(b.p.z) > 200) continue;
+      if (b.dist > 520 || Math.abs(b.p.x) > 200 || Math.abs(b.p.z) > 240) continue;
       const h = G.world.raycast(b.p, b.d, st); let mt = h ? h.t : st, hs = null, hv = null;
       for (const s of G.soldiers) { if (!s.alive || s === b.s || s.vehicle) continue; if (s.team === b.team) continue; const q = s.hitTest(b.p, b.d, mt); if (q) { mt = q.t; hs = q; hs.s = s; hv = null; } else if (!s.bot && !b.near) { const c = V().subVectors(s.eye, b.p), t = clamp(c.dot(b.d), 0, mt), dd = b.p.distanceToSquared(s.eye) - t * t; void dd; if (V().copy(b.p).addScaledVector(b.d, t).distanceToSquared(s.eye) < 6) { b.near = true; s.suppress?.(b.boom ? 0.5 : 0.17); } } else if (s.bot && !b.near) { const t = clamp(V().subVectors(s.eye, b.p).dot(b.d), 0, mt); if (V().copy(b.p).addScaledVector(b.d, t).distanceToSquared(s.eye) < 3) s.bot.supp = Math.min(1, s.bot.supp + 0.13); } }
       for (const v of G.vehicles) { if (!v.alive || v === b.veh) continue; const q = v.hitTest(b.p, b.d, mt); if (q) { mt = q.t; hv = q; hv.v = v; hs = null; } }
@@ -200,7 +200,20 @@ export class Combat {
   /** Obus d'artillerie avec sifflement d'avertissement. */
   shell(x, z, delay = 0) { this.after(delay, () => { const p = V(x, G.terrain.height(x, z), z); G.audio.at('whistle', p, 1.5, { range: 170, delay: false, wet: 0.3 }); this.after(2, () => this.explode(V(x, G.terrain.height(x, z) + 0.2, z), { r: 9, dmg: 165, vis: 5, crater: 2.9, w: 'artillerie', box: 420, veh: 0.7 })); }); }
 
+  /** Une balle de mitrailleuse fixe ; l'arme chauffe et vide sa bande. */
+  mgShot(s, f, o, d, own, spread = 0.35) {
+    f.t = 0.075; f.ammo--; f.heat += 0.026; if (f.heat >= 1) f.over = true; const mz = f.gun.localToWorld(V(0, 0.03, -0.8)); f.n = (f.n | 0) + 1; s.shotT = G.time; f.rec = 0.05;
+    this.bullet({ s, team: s.team, o, d: this.cone(d, spread), vel: 825, dmg: 36, range: 150, w: 'mg', tracer: f.n % 2 ? 0 : 8, own }); G.fx.muzzle(mz, d, 1.5); G.audio.gun('heavy', mz, 1.15, own);
+  }
+  /** Coup de mortier : départ, trajectoire courbe, sifflement, impact sur le toit ou le sol. */
+  mortar(s, f, x, z, own) {
+    if (f.cool > 0 || f.shells <= 0) return 0; f.shells--; f.cool = 2.8; s.shotT = G.time; const d = hyp(x - f.x, z - f.z), T = 2.3 + d * 0.02, e = 0.8 + d * 0.022, a = rand(6.28), k = Math.sqrt(Math.random()) * e, tx = x + Math.cos(a) * k, tz = z + Math.sin(a) * k, dx = (x - f.x) / (d || 1), dz = (z - f.z) / (d || 1), m = V(f.x + dx * 0.4, f.y + 1.25, f.z + dz * 0.4), u = V(dx * 0.42, 0.9, dz * 0.42);
+    G.fx.muzzle(m, u, 3); G.fx.splashDust(V(f.x, f.y + 0.2, f.z), 0.8, 6); G.audio.gun('cannon', m, 0.6, own, 1.7); if (own) G.shake?.(m, 0.3, 12); G.fx.add(m.x, m.y, m.z, { vx: u.x * 70, vy: u.y * 70, vz: u.z * 70, s0: 0.05, s1: 0.03, r: 9, g: 5, b: 2, life: 0.5, m: 4, e: 1, st: 0.03, fin: 0, drag: 0 });
+    const top = () => G.world.raycast(V(tx, 70, tz), V(0, -1, 0), 90)?.p.y ?? G.terrain.height(tx, tz); this.after(T - 1.5, () => G.audio.at('whistle', V(tx, top(), tz), 1.2, { range: 120, delay: false, rate: 1.35, wet: 0.3 })); this.after(T, () => this.explode(V(tx, top() + 0.15, tz), { r: 7, dmg: 135, vis: 3.3, crater: 1.7, s, w: 'mortier', box: 260, veh: 0.3 })); return T;
+  }
+
   update(dt) {
+    for (const f of G.world.mortars) { f.cool -= dt; if (f.user && !f.user.alive) f.user = null; } for (const f of G.emplacements) { f.t = (f.t || 0) - dt; f.heat = Math.max(0, f.heat - dt * 0.28); if (f.over && f.heat < 0.15) f.over = false; if (f.user && !f.user.alive) f.user = null; }
     for (let i = this.delayed.length - 1; i >= 0; i--) { const d = this.delayed[i]; d.t -= dt; if (d.t <= 0) { this.delayed.splice(i, 1); d.f(); } }
     this.updateBullets(dt);
     for (let i = this.rockets.length - 1; i >= 0; i--) {
@@ -213,7 +226,7 @@ export class Combat {
       const n = this.nades[i]; n.t -= dt; n.v.y -= 9.81 * dt; const sp = n.v.length(), st = sp * dt; if (sp > 0.05) { const d = n.v.clone().divideScalar(sp), h = G.world.raycast(n.p, d, st + 0.05); if (h) { n.p.copy(h.p).addScaledVector(h.n, 0.06); const k = n.v.dot(h.n); n.v.addScaledVector(h.n, -1.45 * k).multiplyScalar(h.box ? 0.5 : 0.42); if (n.b++ < 4 && sp > 1.5) G.audio.at('dirt', n.p, 0.6); if (n.v.lengthSq() < 0.35) n.v.set(0, 0, 0); } else n.p.addScaledVector(d, st); } const g = G.terrain.height(n.p.x, n.p.z) + 0.04; if (n.p.y < g) n.p.y = g; n.m.position.copy(n.p); n.m.rotation.x += sp * dt * 3; n.m.rotation.z += sp * dt * 2;
       if (n.t <= 0) { this.nades.splice(i, 1); this.R.scene.remove(n.m); if (n.type === 'smoke') G.fx.smokeGrenade(n.p); else this.explode(V(n.p.x, n.p.y + 0.1, n.p.z), { r: 7, dmg: 140, vis: 2.1, crater: 1.05, s: n.s, w: 'grenade', box: 150, veh: 0.16 }); }
     }
-    for (const m of [...G.world.mines]) { m.arm -= dt; if (m.arm > 0) continue; m.p.y = G.terrain.height(m.p.x, m.p.z) + 0.02; for (const v of G.vehicles) if (v.alive && v.team !== m.team && hyp(v.pos.x - m.p.x, v.pos.z - m.p.z) < v.D.len * 0.45 && Math.abs(v.speed) > 0.2) { v.damage(480, m.s, m.p, 'mine'); v.breakTrack(); this.trip(m); break; } }
+    for (const m of [...G.world.mines]) { m.arm -= dt; if (m.arm > 0) continue; m.p.y = G.terrain.height(m.p.x, m.p.z) + 0.02; for (const v of G.vehicles) if (v.alive && v.team !== m.team && hyp(v.pos.x - m.p.x, v.pos.z - m.p.z) < v.D.len * 0.45 && Math.abs(v.speed) > 0.2) { v.damage(620, m.s, m.p, 'mine'); v.breakTrack(); this.trip(m); break; } }
     if (this.brOn <= 0) return; this.brOn -= dt; const M = _M, q = _Q; for (let i = 0; i < 90; i++) { const c = this.br[i]; if (c.t <= 0) continue; c.t -= dt; if (c.t <= 0) M.makeScale(0, 0, 0); else { c.v.y -= 9.8 * dt; c.p.addScaledVector(c.v, dt); c.r += dt * 18; const g = G.terrain.height(c.p.x, c.p.z) + 0.01; if (c.p.y < g) { c.p.y = g; c.v.multiplyScalar(0.2); c.v.y = 0; c.r -= dt * 18; } M.compose(c.p, q.setFromEuler(_E.set(c.r, c.r * 0.7, 1.57)), _1); } this.brass.setMatrixAt(i, M); } this.brass.instanceMatrix.needsUpdate = true;
   }
 }

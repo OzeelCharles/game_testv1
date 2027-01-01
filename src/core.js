@@ -8,9 +8,22 @@ export const G = {
   state: 'load', // load | menu | play | end
 };
 
-export const WORLD = 256;           // côté du terrain (m)
+// ---------- Réglages persistants ----------
+// auto : l'utilisateur n'a pas choisi de qualité, le jeu décide selon la carte graphique
+export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true, size: 10, duration: 20, reserve: 1, weather: 'couvert', team: 0 };
+try { const q = JSON.parse(localStorage.getItem('rasp.settings') || '{}'); Object.assign(settings, 'quality' in q ? { auto: false } : null, q); } catch { /* stockage indisponible */ }
+if (settings.team !== 1) settings.team = 0;
+if (![10, 16, 24, 32].includes(settings.size)) settings.size = 10;
+
+/** Grand format : front élargi et deux secteurs de plus au-delà de 16 contre 16. */
+export const BIG = settings.size > 16;
+export const WORLD = BIG ? 384 : 256; // côté du terrain (m)
 export const HALF = WORLD / 2;
-export const PLAY_X = 119, PLAY_Z = 92; // limites jouables
+export const PLAY_X = 119, PLAY_Z = BIG ? 156 : 92; // limites jouables
+
+/** Enceinte de la base d'une équipe (0 à l'ouest, 1 à l'est), élargie de m mètres. */
+export const BASE_X = 88, BASE_Z = 31;
+export const inBase = (team, x, z, m = 0) => (team ? x : -x) > BASE_X - m && Math.abs(z) < BASE_Z + 3 + m;
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -63,10 +76,6 @@ export function keyLabel(code) {
   return code.replace('Key', '');
 }
 
-// ---------- Réglages persistants ----------
-// auto : l'utilisateur n'a pas choisi de qualité, le jeu décide selon la carte graphique
-export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true };
-try { const q = JSON.parse(localStorage.getItem('rasp.settings') || '{}'); Object.assign(settings, 'quality' in q ? { auto: false } : null, q); } catch { /* stockage indisponible */ }
 export function saveSettings() { try { localStorage.setItem('rasp.settings', JSON.stringify(settings)); } catch { /* idem */ } }
 
 export const TEAM = [

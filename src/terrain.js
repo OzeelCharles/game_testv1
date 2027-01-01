@@ -2,9 +2,20 @@
 import * as THREE from 'three';
 import { A } from './assets.js';
 import { caster } from './mesh.js';
-import { G, WORLD, HALF, clamp, lerp, sat, smooth, fbm, vnoise, hyp } from './core.js';
+import { G, BIG, inBase, PLAY_X, PLAY_Z, BASE_X, BASE_Z, WORLD, HALF, clamp, lerp, sat, smooth, fbm, vnoise, hyp } from './core.js';
 
-const N = 512, S = N + 1, CELL = WORLD / N, CH = 64, NC = N / CH;
+const N = WORLD * 2, S = N + 1, CELL = WORLD / N, CH = 64, NC = N / CH;
+
+/** Buttes et creux [x, z, rayon, hauteur], répétés par symétrie centrale : même terrain pour chaque camp. */
+const HILLS = [[-30, 47, 13, 4.6], [-29, -73, 14, 4.8], [-86, 66, 16, 6], [-90, -66, 17, 6.5], [-58, 29, 11, 3], [-57, -27, 11, 2.6], [-28, 2, 11, -2], [-8, 60, 12, -2], [0, 0, 24, 1.3], [-58, 90, 15, 4.5], ...(BIG ? [[-31, 90, 14, 5], [-30, -128, 15, 5.5], [-60, 122, 15, 3.5], [-90, 122, 16, 6], [-92, -112, 17, 6], [-4, 88, 12, -2], [-38, 150, 15, 5]] : [])].flatMap(([x, z, r, h]) => [[x, z, r, h], [-x, -z, r, h]]);
+/** Talus de terre qui ferme chaque base : une sortie pour la route, deux pour l'infanterie. */
+function berm(x, z) {
+  const X = Math.abs(x), Z = x < 0 ? -z : z; if (X < BASE_X - 7 || Math.abs(Z) > BASE_Z + 7) return 0; const d = X < BASE_X ? hyp(X - BASE_X, Math.max(0, Math.abs(Z) - BASE_Z)) : Math.min(X - BASE_X, Math.abs(Math.abs(Z) - BASE_Z)), out = Math.abs(Z) > BASE_Z && X < BASE_X ? hyp(BASE_X - X, Math.abs(Z) - BASE_Z) : d;
+  let k = 1 - smooth(0.9, 5.4, out); if (X < BASE_X + 7) { const rz = Math.sin(X * 0.028) * 5; k *= smooth(4.2, 6.4, Math.abs(Z - rz)) * smooth(1.8, 3.6, Math.abs(Math.abs(Z) - 20)); } return k * (1.25 + vnoise(x * 0.35, z * 0.35) * 0.25);
+}
+
+/** Ondulation naturelle, symétrique par rapport au centre. */
+const onde = (x, z) => { const n = (x, z) => fbm(x * 0.011 + 5, z * 0.011 - 3, 3) * 4.4 + fbm(x * 0.05, z * 0.05 + 30, 3) * 0.78; return n(x, z) + n(-x, -z); }; let plat;
 
 export class Terrain {
   constructor(scene) {
@@ -13,7 +24,11 @@ export class Terrain {
   }
   idx(i, j) { return j * S + i; }
   /** Relief de base, grandes ondulations. */
-  static base(x, z) { return fbm(x * 0.011 + 5, z * 0.011 - 3, 3) * 5.2 + fbm(x * 0.05, z * 0.05 + 30, 3) * 0.9; }
+  static base(x, z) {
+    let h = onde(x, z); for (const [a, b, r, k] of HILLS) { const q = ((x - a) ** 2 + (z - b) ** 2) / (r * r); if (q < 7) h += k * Math.exp(-q); }
+    const k = smooth(BASE_X - 5, BASE_X + 3, Math.abs(x)) * (1 - smooth(BASE_Z - 1, BASE_Z + 8, Math.abs(z))); if (k > 0) h = lerp(h, (plat ??= onde(104, 0)) + fbm(x * 0.2, z * 0.2, 2) * 0.12, k); // cour de base nivelée
+    return h + berm(x, z) + 3.6 * smooth(-2, 9, Math.max(Math.abs(x) - PLAY_X, Math.abs(z) - PLAY_Z));
+  }
 
   /** Applique f(x,z,h)->h sur une région rectangulaire. */
   each(x0, z0, x1, z1, f) {
@@ -48,6 +63,7 @@ export class Terrain {
 
   /** Cratère : creuse un bol, projette un bourrelet, brûle le sol. */
   crater(x, z, r, depth, { scorch = 1, live = true } = {}) {
+    if (live && (inBase(0, x, z, 4) || inBase(1, x, z, 4))) return; // sol des bases : compacté, il ne se creuse pas
     const R = r * 1.9, mix = this.mix, H = this.h, lim = this.orig;
     const reg = this.each(x - R, z - R, x + R, z + R, (px, pz, o) => {
       const d = hyp(px - x, pz - z) / r, n = 1 + vnoise(px * 1.7, pz * 1.7) * 0.22, q = d * n; let dh = 0;
@@ -139,13 +155,13 @@ export class Terrain {
   }
 
   material() {
-    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+    this.wetU = { value: 0 }; const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { gDiff: { value: A.gDiff }, gNor: { value: A.gNor }, gArm: { value: A.gArm } });
+      Object.assign(s.uniforms, { gDiff: { value: A.gDiff }, gNor: { value: A.gNor }, gArm: { value: A.gArm }, wetU: this.wetU });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMix; varying vec4 vMix; varying vec3 vW; varying vec3 vNW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMix=aMix; vW=(modelMatrix*vec4(position,1.)).xyz; vNW=normal;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        precision highp sampler2DArray; uniform sampler2DArray gDiff,gNor,gArm; varying vec4 vMix; varying vec3 vW; varying vec3 vNW;
+        precision highp sampler2DArray; uniform float wetU; uniform sampler2DArray gDiff,gNor,gArm; varying vec4 vMix; varying vec3 vW; varying vec3 vNW;
         float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y);}
         float gPud,gRough; vec3 gN;
@@ -160,8 +176,8 @@ export class Terrain {
         vec3 tnU=n; gN=normalize(nw*max(n.z,.15)+vec3(n.x,0.,-n.y)*1.25);
         if(wS>.01){ vec3 an=abs(nw); vec2 su=an.x>an.z?vec2(vW.z,-vW.y):vec2(vW.x,-vW.y); vec3 c2=vec3(0),n2=vec3(0),a2=vec3(0); gX=an.x>an.z?vec2(wx.z,-wx.y):vec2(wx.x,-wx.y); gY=an.x>an.z?vec2(wy.z,-wy.y):vec2(wy.x,-wy.y); layer(1.,3.,su*.4,.4,c2,n2,a2);
           vec3 t=an.x>an.z?vec3(0,0,1):vec3(1,0,0); gN=normalize(mix(gN,normalize(nw*n2.z+t*n2.x*1.2+vec3(0,1,0)*n2.y*1.2),wS)); c+=c2*vec3(.50,.52,.55)*wS; a+=a2*wS; }
-        c*=mix(.72,1.12,big)*mix(.86,1.08,mid); c*=mix(vec3(1.2,1.04,.82),vec3(1.12,1.04,.8),wG); c=mix(c,vec3(dot(c,vec3(.33))),mix(.16,.68,wG)); c=mix(c,c*vec3(.62,.6,.6),scorch*(1.-rub));
-        float wet=clamp(vMix.y*1.25+(big-.5)*.7+(mid-.5)*.45,0.,1.); gPud=smoothstep(.72,.88,wet)*smoothstep(.965,.99,nw.y)*(1.-rub);
+        c*=mix(.72,1.12,big)*mix(.86,1.08,mid); c*=mix(vec3(1.2,1.04,.82),vec3(1.12,1.04,.8),wG); c=mix(c,vec3(dot(c,vec3(.33))),mix(.16,.68,wG)); c=mix(c,c*vec3(.62,.6,.6),scorch*(1.-rub)); c*=mix(1.,.66,rub);
+        float wet=clamp(vMix.y*1.25+wetU+(big-.5)*.7+(mid-.5)*.45,0.,1.); gPud=smoothstep(.72,.88,wet)*smoothstep(.965,.99,nw.y)*(1.-rub);
         c*=mix(1.,.55,wet*.8); c=mix(c,vec3(.03,.022,.014),gPud*.84);
         gRough=clamp(mix(a.g*1.05,a.g*.84,wet),.46,1.); gRough=mix(gRough,.045,gPud); gN=normalize(mix(gN,normalize(vec3(0,1,0)+vec3(fine-.5,0,mid-.5)*.02),gPud));
         diffuseColor.rgb=c*mix(1.,a.r,.75);`)

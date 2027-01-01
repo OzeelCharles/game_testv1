@@ -47,7 +47,7 @@ export class Renderer {
     C.fog_pars_fragment = `#ifdef USE_FOG
       uniform vec3 fogColor; varying vec3 vFogV; uniform float fogDensity;
       vec3 applyFog(vec3 c,vec3 wd){ float L=length(wd); float y=max(cameraPosition.y+wd.y*.5,0.); float f=1.-exp(-pow(L*fogDensity*(.55+.75*exp(-y*.09)),1.25)); vec3 dir=wd/max(L,.001);
-        float s=max(dot(normalize(dir*vec3(1,.6,1)),${glv(sun)}),0.); return mix(c,mix(fogColor,${glv(V(this.fogSun.r, this.fogSun.g, this.fogSun.b))},pow(s,7.)*${FOG.sun}),f); }\n#endif`;
+        float s=max(dot(normalize(dir*vec3(1,.6,1)),${glv(sun)}),0.); return mix(c,mix(fogColor,${glv(V(this.fogSun.r, this.fogSun.g, this.fogSun.b))},pow(s,7.)*${FOG.sun}*min(1.,${FOG.d}/fogDensity)),f); }\n#endif`;
     C.fog_fragment = '#ifdef USE_FOG\ngl_FragColor.rgb=applyFog(gl_FragColor.rgb,(vec4(vFogV,0.)*viewMatrix).xyz);\n#endif';
     scene.fog = new THREE.FogExp2(0xffffff, FOG.d); scene.fog.color.copy(this.fogCol);
     const pm = new THREE.PMREMGenerator(r); const env = pm.fromEquirectangular(A.sky).texture;
@@ -155,7 +155,7 @@ export class Renderer {
     const F = this.mFinal.uniforms; let ray = 0;
     if (q.rays) {
       const s = this.skySun.clone().multiplyScalar(1000).add(c.position).project(c), f = V(); c.getWorldDirection(f); const k = f.dot(this.skySun);
-      if (k > 0.1) { ray = clamp((k - 0.1) * 0.4, 0, 0.22); const u = this.mRays.uniforms; u.tD.value = D; u.tC.value = this.rt2.texture; u.sun.value.set(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5); this.pass(this.mRays, this.rays); }
+      if (k > 0.1) { ray = clamp((k - 0.1) * 0.4, 0, 0.22) * (this.rayK ?? 1); const u = this.mRays.uniforms; u.tD.value = D; u.tC.value = this.rt2.texture; u.sun.value.set(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5); this.pass(this.mRays, this.rays); }
     }
     let src = this.rt2; const d = this.mDown.uniforms, up = this.mUp.uniforms;
     this.mips.forEach((m, i) => { d.t.value = src.texture; d.e.value.set(1 / src.width, 1 / src.height); d.first.value = i ? 0 : 1; this.pass(this.mDown, m); src = m; });

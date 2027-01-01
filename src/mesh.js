@@ -19,6 +19,20 @@ export function shadowProxy(m, geo) { m.userData.sg = geo; proxies.push(m); }
 export const ombres = {};
 export const ombre = (side, m) => { const t = m?.alphaTest ? m : null, k = side + (t ? t.uuid : ''); return (ombres[k] ||= Object.assign(new THREE.MeshBasicMaterial({ side, ...(t && { map: t.map, alphaMap: t.alphaMap, alphaTest: t.alphaTest }) }), { visible: false })); };
 
+/** Matière de gravats : couleurs passées et poussière claire sur les faces tournées vers le ciel. */
+export function poudre(m) {
+  m.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUp;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+      vUp=vec2(normalize((instanceMatrix*vec4(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz)),0.)).xyz).y,fract(dot(instanceMatrix[3].xz,vec2(.37,.71))));
+      #else
+      vUp=vec2(normal.y,0.);
+      #endif`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vUp;').replace('#include <color_fragment>', `#include <color_fragment>
+      { float l=dot(diffuseColor.rgb,vec3(.3,.59,.11)); diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.58); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.3,.275,.24)*(.55+1.3*l),smoothstep(.35,.95,vUp.x)*(.45+.3*vUp.y)); }`);
+  }; m.customProgramCacheKey = () => 'poudre'; return m;
+}
+
 // ---------- Fusion ----------
 function plain(g) { // position, normale, uv en flottants, sans index
   const o = new THREE.BufferGeometry(); g = g.index ? g.toNonIndexed() : g;

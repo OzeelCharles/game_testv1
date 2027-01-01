@@ -19,7 +19,7 @@ const onde = (x, z) => { const n = (x, z) => fbm(x * 0.011 + 5, z * 0.011 - 3, 3
 
 export class Terrain {
   constructor(scene) {
-    this.h = new Float32Array(S * S); this.mix = new Uint8Array(S * S * 4); // brûlé, humide, herbe, gravats
+    this.h = new Float32Array(S * S); this.dur = new Uint8Array(S * S); this.mix = new Uint8Array(S * S * 4); // brûlé, humide, herbe, gravats
     this.orig = null; this.chunks = []; this.scene = scene; this.dirty = new Set(); this.listeners = [];
   }
   idx(i, j) { return j * S + i; }
@@ -78,12 +78,14 @@ export class Terrain {
   at(x, z) { return clamp(Math.round((z + HALF) / CELL), 0, N) * S + clamp(Math.round((x + HALF) / CELL), 0, N); }
   soft(x, z) { const o = this.at(x, z); return this.h[o] > this.bed(x, z, o, 1.9) + 0.06; }
 
+  /** Rectangle de sol bâti, que rien ne creuse ni ne remblaie (socle de maison). */
+  durcit(cx, cz, c, n, hx, hz) { const R = hx + hz; this.each(cx - R, cz - R, cx + R, cz + R, (x, z, o) => { const dx = x - cx, dz = z - cz; if (Math.abs(dx * c - dz * n) < hx && Math.abs(dx * n + dz * c) < hz) this.dur[o] = 1; }); }
   /** Cratère : creuse un bol, projette un bourrelet, brûle le sol. */
   crater(x, z, r, depth, { scorch = 1, live = true } = {}) {
     if (live && (inBase(0, x, z, 4) || inBase(1, x, z, 4))) return; // sol des bases : compacté, il ne se creuse pas
     const R = r * 1.9, mix = this.mix, H = this.h, lim = this.orig;
     const reg = this.each(x - R, z - R, x + R, z + R, (px, pz, o) => {
-      const d = hyp(px - x, pz - z) / r, n = 1 + vnoise(px * 1.7, pz * 1.7) * 0.22, q = d * n; let dh = 0;
+      if (live && this.dur[o]) return; const d = hyp(px - x, pz - z) / r, n = 1 + vnoise(px * 1.7, pz * 1.7) * 0.22, q = d * n; let dh = 0;
       if (q < 1) dh = -depth * (1 - q * q); else if (q < 1.9) dh = depth * 0.24 * Math.sin((q - 1) / 0.9 * Math.PI) * (1.9 - q);
       let nh = H[o] + dh; if (lim) { nh = Math.min(nh, lim[o] + 2.5); if (dh < 0 && nh < lim[o] - 0.1) nh = Math.min(H[o], Math.max(nh, this.bed(px, pz, o, 2.7))); }
       H[o] = nh; const m = o * 4;
@@ -98,7 +100,7 @@ export class Terrain {
   dig(x, z, r, dh) {
     const lim = this.orig;
     const reg = this.each(x - r, z - r, x + r, z + r, (px, pz, o) => {
-      const q = hyp(px - x, pz - z) / r; if (q >= 1) return;
+      const q = hyp(px - x, pz - z) / r; if (q >= 1 || this.dur[o]) return;
       let nh = Math.min(this.h[o] + dh * Math.min(1, (1 - q) * 2.2), lim[o] + 1.9); if (dh < 0 && nh < lim[o] - 0.1) nh = Math.min(this.h[o], Math.max(nh, this.bed(px, pz, o, 1.9))); this.h[o] = nh; this.mix[o * 4 + 2] = 0;
     });
     this.touch(reg, x, z, r + 0.5);
@@ -107,7 +109,7 @@ export class Terrain {
   rubble(x, z, r, dh) {
     const lim = this.orig;
     const reg = this.each(x - r, z - r, x + r, z + r, (px, pz, o) => {
-      const q = hyp(px - x, pz - z) / r; if (q >= 1) return; const k = 1 - q * q;
+      const q = hyp(px - x, pz - z) / r; if (q >= 1 || this.dur[o]) return; const k = 1 - q * q;
       this.h[o] = Math.min(this.h[o] + dh * k * (0.6 + 0.8 * Math.abs(vnoise(px * 2.3, pz * 2.3))), lim[o] + 1.3); this.mix[o * 4 + 3] = Math.min(255, this.mix[o * 4 + 3] + 210 * k); this.mix[o * 4 + 2] = 0;
     });
     this.touch(reg, x, z, r);

@@ -96,6 +96,6 @@ export function bindKey(action, code) {
 export function saveSettings() { try { localStorage.setItem('rasp.settings', JSON.stringify(settings)); } catch { /* idem */ } }
 
 export const TEAM = [
-  { name: 'Garde des Plaines', short: 'GARDE', color: '#5fa8e8', hex: 0x3f8fe0 },
-  { name: 'Légion de Fer', short: 'LÉGION', color: '#e8743b', hex: 0xe0531e },
+  { name: 'Ukraine et Alliés', short: 'UKRAINE', color: '#62aef0', hex: 0x3f8fe0 },
+  { name: 'Russie', short: 'RUSSIE', color: '#f0644c', hex: 0xd8331e },
 ];

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { A } from './assets.js';
 import { fuse, caster } from './mesh.js';
+import { Membres, arrache } from './membres.js';
 import { G, V, rand, clamp, lerp, hyp, sat } from './core.js';
 
 // dmg : dégâts torse ; rpm ; mag ; res : réserve ; vel m/s ; spread degrés [visée, hanche] ; rec recul [vertical, horizontal]
@@ -181,14 +182,14 @@ export class Combat {
       const b = B[i]; b.age += dt; b.v.y -= 9.81 * dt; b.v.multiplyScalar(1 - 0.16 * dt); const sp = b.v.length(); b.d.copy(b.v).divideScalar(sp); let st = sp * dt; b.dist += st;
       if (b.dist > 520 || Math.abs(b.p.x) > 200 || Math.abs(b.p.z) > 240) continue;
       const h = G.world.raycast(b.p, b.d, st); let mt = h ? h.t : st, hs = null, hv = null;
-      for (const s of G.soldiers) { if (!s.alive || s === b.s || s.vehicle) continue; if (s.team === b.team) continue; const q = s.hitTest(b.p, b.d, mt); if (q) { mt = q.t; hs = q; hs.s = s; hv = null; } else if (!s.bot && !b.near) { const c = V().subVectors(s.eye, b.p), t = clamp(c.dot(b.d), 0, mt), dd = b.p.distanceToSquared(s.eye) - t * t; void dd; if (V().copy(b.p).addScaledVector(b.d, t).distanceToSquared(s.eye) < 6) { b.near = true; s.suppress?.(b.boom ? 0.5 : 0.17); } } else if (s.bot && !b.near) { const t = clamp(V().subVectors(s.eye, b.p).dot(b.d), 0, mt); if (V().copy(b.p).addScaledVector(b.d, t).distanceToSquared(s.eye) < 3) s.bot.supp = Math.min(1, s.bot.supp + 0.13); } }
+      for (const s of G.soldiers) { if (!s.alive || s === b.s || s.vehicle && (!s.vehicle.D.open || s.vehicle.board)) continue; if (s.team === b.team) continue; const q = s.hitTest(b.p, b.d, mt); if (q) { mt = q.t; hs = q; hs.s = s; hv = null; } else if (!s.bot && !b.near) { const c = V().subVectors(s.eye, b.p), t = clamp(c.dot(b.d), 0, mt), dd = b.p.distanceToSquared(s.eye) - t * t; void dd; if (V().copy(b.p).addScaledVector(b.d, t).distanceToSquared(s.eye) < 6) { b.near = true; s.suppress?.(b.boom ? 0.5 : 0.17); } } else if (s.bot && !b.near) { const t = clamp(V().subVectors(s.eye, b.p).dot(b.d), 0, mt); if (V().copy(b.p).addScaledVector(b.d, t).distanceToSquared(s.eye) < 3) s.bot.supp = Math.min(1, s.bot.supp + 0.13); } }
       for (const v of G.vehicles) { if (!v.alive || v === b.veh) continue; const q = v.hitTest(b.p, b.d, mt); if (q) { mt = q.t; hv = q; hv.v = v; hs = null; } }
       for (const D of G.drones) if (D.team !== b.team && D.alive) { const c = V().subVectors(D.p, b.p), t = clamp(c.dot(b.d), 0, mt); if (V().copy(b.p).addScaledVector(b.d, t).distanceToSquared(D.p) < 0.13) { D.shot(b.s); mt = t; hs = hv = null; b.dead = true; break; } }
       if (L && !b.heard && b.s !== G.player?.s && !b.own) { const t = clamp(V().subVectors(L.p, b.p).dot(b.d), 0, mt), q = V().copy(b.p).addScaledVector(b.d, t); if (q.distanceToSquared(L.p) < 25) { b.heard = true; G.audio.at(b.vel > 500 ? 'crack' : 'whiz', q, 0.85, { delay: false, range: 40 }); if (Math.random() < 0.4) G.audio.at('whiz', q, 0.6, { delay: false, range: 40 }); } }
       if (b.dead) continue; const p = V().copy(b.p).addScaledVector(b.d, mt);
       if (b.boom && (hs || hv || (h && mt === h.t))) { if (hv) hv.v.damage(b.dmg * hv.mul, b.s, p, b.w, hv); this.explode(p, { ...b.boom, s: b.s, w: b.w, skipV: hv?.v }); continue; }
       if (hs) { const f = b.range ? clamp(1.12 - Math.max(0, b.dist - b.range * 0.5) / (b.range * 2.2), 0.42, 1) : 1; hs.s.damage(b.dmg * hs.mul * f, b.s, b.w, b.d, hs.part === 'head'); G.fx.blood(p, b.d); G.audio.at('flesh', p, 0.6); continue; }
-      if (hv) { G.fx.impact(p, hv.n, 'metal'); G.audio.at(Math.random() < 0.4 ? 'rico' : 'metal', p, 0.7); if (b.dmg > 30) hv.v.damage(b.dmg * 0.012, b.s, p, b.w, hv); continue; }
+      if (hv) { G.fx.impact(p, hv.n, 'metal'); G.audio.at(Math.random() < 0.4 ? 'rico' : 'metal', p, 0.7); if (hv.v.D.balle) hv.v.damage(b.dmg * hv.v.D.balle, b.s, p, b.w); else if (b.dmg > 30) hv.v.damage(b.dmg * 0.012, b.s, p, b.w, hv); continue; }
       if (h && mt === h.t) { G.fx.impact(h.p, h.n, h.mat, h.box); G.audio.at(h.mat === 'metal' ? (Math.random() < 0.5 ? 'rico' : 'metal') : h.mat === 'wood' ? 'wood' : 'dirt', h.p, 0.5); if (h.box) { G.world.damageBox(h.box, b.dmg * (h.mat === 'wood' ? 0.42 : h.mat === 'bag' ? 0.16 : 0.26), h.p); if ((h.mat === 'wood' || h.box.wire) && !b.pen && b.dmg > 24) { b.pen = true; b.dmg *= 0.6; b.p.copy(h.p).addScaledVector(b.d, 0.4); B[w++] = b; } } else if (Math.random() < 0.06) G.audio.at('rico', h.p, 0.4); continue; }
       b.p.copy(p); B[w++] = b;
     }
@@ -205,12 +206,12 @@ export class Combat {
    * r rayon de dégâts, vis rayon visuel, crater rayon du cratère.
    */
   explode(p, { r, dmg, vis, crater, s = null, w = 'explosion', skipV = null, box = dmg * 1.6, veh = 0.35 }) {
-    const g = G.terrain.height(p.x, p.z), hi = p.y - g; G.fx.explosion(p, vis, hi > vis * 0.9 ? 'air' : 'dirt'); G.audio.explosion(p, vis); G.shake?.(p, clamp(vis * 0.2, 0.15, 1.3), 14 + vis * 11);
+    const g = G.terrain.height(p.x, p.z), hi = p.y - g; G.fx.explosion(p, vis, hi > vis * 0.9 ? 'air' : 'dirt'); G.audio.explosion(p, vis); G.shake?.(p, clamp(vis * 0.2, 0.15, 1.3), 14 + vis * 11); G.player?.sonner(p, r);
     if (crater && hi < crater * 0.8) G.terrain.crater(p.x, p.z, crater, crater * 0.42 * clamp(1 - hi / crater, 0.25, 1));
     G.world.blast(p, r * 0.85, box);
     for (const q of G.soldiers) {
-      if (!q.alive || q.vehicle) { if (q.J && q.rag) q.push(p, r); continue; } if (s && q.team === s.team && q !== s) continue; const c = V().copy(q.J.chest), d = c.distanceTo(p); if (d > r) { if (d < r * 2.4) { if (q.bot) q.bot.supp = 1; else q.suppress?.(0.55 * (1 - d / (r * 2.4))); } continue; }
-      const from = V(p.x, p.y + 0.45, p.z); let k = 1 - Math.pow(d / r, 1.5) * 0.85; if (!G.world.los(from, c) && !G.world.los(from, q.eye)) k *= d < 1.2 ? 0.6 : 0.14; const dir = V().subVectors(c, p).normalize(); q.damage(dmg * k, s, w, dir.multiplyScalar(6 * k), false, p);
+      if (!q.alive || q.vehicle && !q.vehicle.D.open) { if (q.J && q.rag) q.push(p, r); continue; } if (s && q.team === s.team && q !== s) continue; const c = V().copy(q.J.chest), d = c.distanceTo(p); if (d > r) { if (d < r * 2.4) { if (q.bot) q.bot.supp = 1; else q.suppress?.(0.55 * (1 - d / (r * 2.4))); } continue; }
+      const from = V(p.x, p.y + 0.45, p.z); let k = 1 - Math.pow(d / r, 1.5) * 0.85; if (!G.world.los(from, c) && !G.world.los(from, q.eye)) k *= d < 1.2 ? 0.6 : 0.14; const dir = V().subVectors(c, p).normalize(); q.arr = !q.vehicle && arrache(k, dmg, d, r); q.damage(dmg * k, s, w, dir.multiplyScalar(6 * k), false, p); if (q.arr && !q.alive) Membres.coupe(q, p, k); q.arr = false;
     }
     for (const v of G.vehicles) { if (!v.alive || v === skipV) continue; const d = v.pos.distanceTo(p); if (d < r + 2.4) v.damage(dmg * veh * clamp(1.4 - d / (r + 2.4), 0, 1), s, p, w); }
     for (const m of [...G.world.mines]) if (m.p.distanceTo(p) < r * 0.6 && m.arm <= 0) this.trip(m);
@@ -238,7 +239,7 @@ export class Combat {
     this.updateBullets(dt);
     for (let i = this.rockets.length - 1; i >= 0; i--) {
       const r = this.rockets[i]; r.t += dt; const sp0 = r.v.length(); if (r.t < 0.7) r.v.multiplyScalar(1 + dt * 1.5); r.v.y -= (r.t < 0.7 ? 1.2 : 5) * dt; const sp = r.v.length(), d = r.v.clone().divideScalar(sp || sp0), st = sp * dt; const h = G.world.raycast(r.p, d, st); let t = h ? h.t : st, hit = !!h, hv = null;
-      for (const v of G.vehicles) { if (!v.alive || v === r.veh) continue; const q = v.hitTest(r.p, d, t); if (q) { t = q.t; hv = q; hv.v = v; hit = true; } } for (const s of G.soldiers) if (s.alive && !s.vehicle && s.team !== r.team) { const q = s.hitTest(r.p, d, t); if (q) { t = q.t; hit = true; hv = null; } }
+      for (const v of G.vehicles) { if (!v.alive || v === r.veh) continue; const q = v.hitTest(r.p, d, t); if (q) { t = q.t; hv = q; hv.v = v; hit = true; } } for (const s of G.soldiers) if (s.alive && !(s.vehicle && !s.vehicle.D.open) && s.team !== r.team) { const q = s.hitTest(r.p, d, t); if (q) { t = q.t; hit = true; hv = null; } }
       r.p.addScaledVector(d, t); r.m.position.copy(r.p); r.m.quaternion.setFromUnitVectors(V(0, 0, -1), d); r.acc += dt * 95; while (r.acc > 1) { r.acc--; const k = Math.random() * t; G.fx.add(r.p.x - d.x * k, r.p.y - d.y * k, r.p.z - d.z * k, { vx: rand(-0.5, 0.5), vy: rand(-0.3, 0.5), vz: rand(-0.5, 0.5), s0: 0.1, s1: 0.75, r: 0.55, g: 0.54, b: 0.52, a: 0.42, life: rand(0.8, 2), drag: 2 }); } G.fx.add(r.p.x, r.p.y, r.p.z, { s0: 0.35, s1: 0.1, r: 14, g: 7, b: 2.4, life: 0.05, m: 5, e: 1, fin: 0 });
       if (hit || r.t > 5) { this.rockets.splice(i, 1); this.R.scene.remove(r.m); if (hv) hv.v.damage(W.rpg.dmg * hv.mul, r.s, r.p, 'rpg', hv); this.explode(r.p.clone().addScaledVector(d, -0.15), { r: 5.2, dmg: 125, vis: 2.9, crater: 1.5, s: r.s, w: 'rpg', skipV: hv?.v, box: 330, veh: 0.3 }); }
     }

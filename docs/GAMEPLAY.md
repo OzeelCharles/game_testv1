@@ -30,7 +30,7 @@
 | Distance médiane d'élimination (m) | 58 / 62 / 55 | 33 / 30 / 32 |
 | Éliminations par minute | 28,3 / 27,7 / 28,8 | 29,9 / 30,9 / 28,5 |
 
-Équilibre : sur 12 parties complètes entre bots, 5 victoires pour la Garde et 7 pour la Légion, en 6,4 à 12,4 min. C'est trop peu pour exclure un léger avantage.
+Équilibre : sur 12 parties complètes entre bots, 5 victoires pour l'Ukraine et 7 pour la Russie, en 6,4 à 12,4 min. C'est trop peu pour exclure un léger avantage.
 
 ## Performances
 
@@ -63,7 +63,7 @@ Le combat coûte donc un peu plus cher qu'avant (une cinquantaine d'appels de de
 
 **Bâtiments** : chaque destruction recalcule les appuis. Un mur doit reposer sur une assise debout, un plancher sur deux côtés, un toit sur deux murs opposés ou trois côtés. Sinon il tombe et peut enfoncer l'étage du dessous. Le soubassement reste toujours debout.
 
-**Carte** : relief et buttes symétriques. Le secteur B, décalé de 5,5 m vers la Légion, est revenu au centre.
+**Carte** : relief et buttes symétriques. Le secteur B, décalé de 5,5 m vers la Russie, est revenu au centre.
 
 ## Équilibrage
 
@@ -77,7 +77,7 @@ Mesures de l'agent (10 contre 10, parties de 10 min entre bots : 24 avant, 12 ap
 | Soutien : temps passé à fortifier | 11,3 % | 22,8 % |
 | Génie : temps passé à chasser les blindés | 19,8 % | 22,2 % |
 
-Renforts perdus par minute, Garde / Légion : 21,9 / 15,1 avec l'ancien B, 19,3 / 18,5 avec le nouveau (6 parties de 10 min).
+Renforts perdus par minute, Ukraine / Russie : 21,9 / 15,1 avec l'ancien B, 19,3 / 18,5 avec le nouveau (6 parties de 10 min).
 
 Blocage rare corrigé : un bot descendu exactement au centre d'un blindé produisait une division par zéro qui figeait la partie.
 
@@ -124,3 +124,30 @@ Tests : `node tests/smoke.mjs` prend environ 95 s. Ne pas le couper avec un dél
 - Interface : textes écrits seulement s'ils changent, mini-carte dessinée à part.
 
 Avant / après, 3 mesures alternées de 6 s par scène : bombardement 125 → 133 i/s, images > 16,7 ms 0,9 → 0,4 % ; combat 137 → 138 i/s, 0,5 → 0,3 % ; village 139 → 133 i/s, 0,4 → 0,5 % (écart du même ordre que la variation entre mesures). Pire image : 146 → 39 ms.
+
+## Lot : véhicules légers, bâtiments, recharges, bots, menus
+
+- Camps : « Ukraine et Alliés » (base ouest) et « Russie » (base est).
+- Véhicules : 4×4 à mitrailleuse 12,7 mm (mitrailleur exposé) et camion-canon de 155 mm (tir courbe, à l'arrêt).
+- Recharges propres à chaque arme, chargeur vide ou entamé ; démembrement par les fortes explosions proches.
+- Bâtiments : socle indestructible, cloisons, portes et meubles destructibles. Débris et gravats restent jusqu'à la fin de la partie (1 000 morceaux au plus, puis les plus anciens sont remplacés ; les tas restent).
+- Carte commune à la mini-carte et au déploiement (`HUD.drawMap`) : relief, courbes de niveau tous les 1,2 m, route, bâtiments, arbres. Redessinée par petits carreaux.
+
+### Bots à couvert
+
+`Nav.e` marque les cases à découvert : ni tranchée, ni mur, ni sacs, ni talus à moins de 2,5 m. Les chemins les évitent (surcoût 0,75), les postes d'attente (`Bot.poste`) sont choisis à l'abri, et un bot pris sous le feu court vers un poste où il est caché accroupi et voit debout (`Bot.hide`).
+
+| 10 contre 10, 300 s | Avant | Après |
+|---|---|---|
+| Temps à découvert | 18,9 % | 5,8 % |
+| Immobile à découvert | 5,4 % | 1,9 % |
+| Morts à découvert | 30 % | 10 % |
+
+Attaque / défense rééquilibrée en conséquence (capture plus lente, moins de renforts) : en 10 contre 10, 4 victoires de l'attaque, 5 de la défense.
+
+### Performances
+
+- Jamais deux images de suite avec la carte d'ombres au-dessus de 42 i/s (`Renderer.ombrer`).
+- Particules triées en temps linéaire, débris envoyés en un bloc, véhicules garés calculés 20 fois par seconde, matériaux séparés par type de maillage (`demele`).
+
+Avant / après ce lot, en 32 contre 32, qualité Haute, 1920x1080, deux mesures alternées de 6 s : tranchée 143 → 139 i/s, village 135 → 133, combat 135 → 122, bombardement 125 → 117. Images > 16,7 ms : moins de 1 %, sauf une mesure de bombardement à 2,6 % (l'ancienne version : 1,7 %).

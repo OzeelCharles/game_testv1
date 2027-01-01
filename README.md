@@ -1,6 +1,6 @@
 # RASPOUTITSA
 
-FPS de guerre de tranchées dans le navigateur : de 10 contre 10 à 32 contre 32 (vous + des bots), terrain déformable, bâtiments destructibles, fortifications à construire, blindés et drones FPV. Three.js / WebGL2, sans étape de build. Les factions sont fictives.
+FPS de guerre de tranchées dans le navigateur : de 10 contre 10 à 32 contre 32 (vous + des bots), terrain déformable, bâtiments destructibles, fortifications à construire, blindés et drones FPV. Three.js / WebGL2, sans étape de build. Deux camps, Ukraine et Alliés contre Russie ; la bataille et le lieu sont inventés.
 
 ## Jouer
 
@@ -32,8 +32,10 @@ Mode photo : touche P (caméra libre, pause/ralenti, enregistrement d'image).
 | `src/mesh.js` | Lots d'instances, fusion, ombres allégées |
 | `src/soldier.js` | Corps animé (IK), mouvement, ragdoll |
 | `src/bot.js` | Navigation A* dynamique et IA |
-| `src/vehicle.js` | Blindés |
+| `src/vehicle.js`, `src/roues.js` | Blindés ; 4×4 à mitrailleuse et camion-canon |
 | `src/weapons.js` | Arsenal, balistique, explosions |
+| `src/gestes.js` | Gestes de recharge, arme par arme |
+| `src/membres.js` | Démembrement par explosion (désactivé avec le réglage « Sang ») |
 | `src/player.js` | Commandes, vue subjective, construction, drone |
 | `src/fx.js`, `src/audio.js`, `src/hud.js` | Effets, son synthétisé, interface |
 

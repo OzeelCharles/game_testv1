@@ -1,14 +1,14 @@
 // Effets : particules, débris physiques, décalcomanies, éclairs de lumière.
 import * as THREE from 'three';
-import { A } from './assets.js';
-import { caster } from './mesh.js';
+import { A, surf } from './assets.js';
+import { caster, shadowProxy, poudre } from './mesh.js';
 import { FOG } from './render.js';
 import { G, V, rand, clamp, lerp, settings, smooth, pick } from './core.js';
 
-const MAXP = 3600, MAXD = 420, MAXDEC = 260, MAXS = 70;
+const MAXP = 3600, MAXD = 420, MAXDEC = 260, RESTES = { mur: 420, bois: 320, toit: 260 };
 const DEBRIS = { dirt: [0.16, 0.125, 0.09], brick: [0.36, 0.17, 0.11], concrete: [0.42, 0.4, 0.37], wood: [0.3, 0.21, 0.13], metal: [0.12, 0.12, 0.12], bag: [0.42, 0.35, 0.24] };
 
-const _v = V(), _q = new THREE.Quaternion();
+const _v = V(), _b = V(), _d = V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(), _t = new THREE.Color();
 export class FX {
   constructor(R) {
     this.R = R; this.p = []; this.emit = []; this.smokes = [];
@@ -45,13 +45,14 @@ export class FX {
     // Décalcomanies
     this.dec = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: A.tex.decal, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 1 }), MAXDEC);
     this.dec.frustumCulled = false; this.dec.receiveShadow = true; this.decRef = []; this.deci = 0; for (let i = 0; i < MAXDEC; i++) { this.dec.setMatrixAt(i, this.zero); this.dec.setColorAt(i, new THREE.Color(1, 1, 1)); } R.scene.add(this.dec);
-    // Pans de mur qui tombent : même matière que la cassure des bâtiments
-    const sm = new THREE.MeshStandardMaterial({ map: A.tex.broken_brick_wall_diff, normalMap: A.tex.broken_brick_wall_nor, roughness: 1 }), sg = R.slabGeo || dg; this.sl = []; this.si = 0; this.sMesh = new THREE.InstancedMesh(sg, sm, MAXS); this.sMesh.frustumCulled = false; this.sMesh.receiveShadow = true; for (let i = 0; i < MAXS; i++) { this.sl.push({ on: false, p: V(), v: V(), q: new THREE.Quaternion(), w: V(), s: V(), t: 0 }); this.sMesh.setColorAt(i, new THREE.Color(1, 1, 1)); this.sMesh.setMatrixAt(i, this.zero); } caster(this.sMesh); R.scene.add(this.sMesh);
+    // Pans de mur, planches et morceaux de toit : ils tombent, se couchent et restent là. Le plus ancien ne disparaît que quand le lot est plein
+    const sm = poudre(new THREE.MeshStandardMaterial({ map: A.tex.broken_brick_wall_diff, normalMap: A.tex.broken_brick_wall_nor, roughness: 1 })), cube = new THREE.BoxGeometry(1, 1, 1), mk = (geo, mat, n, plat) => { const M = new THREE.InstancedMesh(geo, mat, n); M.frustumCulled = false; M.receiveShadow = true; M.count = 0; const c = new THREE.Color(1, 1, 1), L = []; for (let i = 0; i < n; i++) { L.push({ on: false, p: V(), v: V(), q: new THREE.Quaternion(), qt: new THREE.Quaternion(), w: V(), s: V(), e: 0 }); M.setColorAt(i, c); M.setMatrixAt(i, this.zero); } caster(M); shadowProxy(M, cube); R.scene.add(M); return { M, L, i: 0, plat, act: [] }; };
+    this.restes = { mur: mk(R.slabGeo || dg, sm, RESTES.mur, true), bois: mk(R.boisGeo || cube, poudre(surf('old_planks_02', { color: 0x9c8c7c })), RESTES.bois, false), toit: mk(R.toitGeo || cube, poudre(surf('clay_roof_tiles_02', { color: 0xc8b4a8 })), RESTES.toit, false) };
     this.lights = []; for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xff9a48, 0, 45, 1.6); R.scene.add(l); this.lights.push({ l, t: 0, d: 1, i: 0 }); }
   }
 
   /** Vide la scène de ses effets passagers (nouvelle partie) ; les émetteurs permanents du décor restent. */
-  clear() { this.p.length = this.smokes.length = 0; this.emit = this.emit.filter(e => e.life === Infinity); for (let i = 0; i < MAXD; i++) { this.d[i].on = false; this.dMesh.setMatrixAt(i, this.zero); } this.dOn = 1; for (let i = 0; i < MAXS; i++) { this.sl[i].on = false; this.sMesh.setMatrixAt(i, this.zero); } this.sOn = 1; for (let i = 0; i < MAXDEC; i++) { this.dec.setMatrixAt(i, this.zero); this.decRef[i] = null; } this.dec.instanceMatrix.needsUpdate = true; }
+  clear() { this.p.length = this.smokes.length = 0; this.emit = this.emit.filter(e => e.life === Infinity); for (let i = 0; i < MAXD; i++) { this.d[i].on = false; this.dMesh.setMatrixAt(i, this.zero); } this.dOn = 1; for (const k in this.restes) { const P = this.restes[k]; for (let i = 0; i < P.L.length; i++) { P.L[i].on = false; P.M.setMatrixAt(i, this.zero); } P.i = P.act.length = P.M.count = 0; P.M.visible = false; } for (let i = 0; i < MAXDEC; i++) { this.dec.setMatrixAt(i, this.zero); this.decRef[i] = null; } this.dec.instanceMatrix.needsUpdate = true; }
 
   /** Ajoute une particule. mode : 0-3 bouffée, 4 trait, 5 disque lumineux. */
   add(x, y, z, o) {
@@ -74,8 +75,32 @@ export class FX {
     this.dMesh.setColorAt(this.di, new THREE.Color(c[0] * 1.2, c[1] * 1.2, c[2] * 1.2)); this.dMesh.instanceColor.needsUpdate = true; this.di = (this.di + 1) % MAXD;
   }
 
-  /** Pan de mur : garde sa taille, bascule, se brise un peu en touchant le sol. */
-  slab(kind, p, sx, sy, sz, q, v) { const d = this.sl[this.si]; d.on = true; d.p.copy(p); d.v.copy(v); d.w.set(rand(-2.2, 2.2), rand(-1, 1), rand(-2.2, 2.2)); d.q.copy(q); d.s.set(sx, sy, sz); d.t = rand(10, 16); d.big = true; this.sMesh.setColorAt(this.si, new THREE.Color(1, 1, 1).multiplyScalar(kind === 'concrete' ? 1.15 : rand(0.8, 1.05))); this.sMesh.instanceColor.needsUpdate = true; this.si = (this.si + 1) % MAXS; }
+  /** Petit objet qui tombe sans poussière (chargeur vide). */
+  bit(kind, p, sx, sy, sz, v) { const i = this.di; this.chunk(kind, p, sx, sy, sz, v); this.d[i].big = false; this.d[i].t = 12; }
+
+  /** Morceau de bâtiment qui restera au sol. lot : mur, bois ou toit ; s : tailles ; t : teinte. */
+  reste(lot, p, sx, sy, sz, q, v, t) {
+    const P = this.restes[lot], i = P.i, d = P.L[i]; P.i = (i + 1) % P.L.length; if (!P.act.includes(i)) P.act.push(i); d.on = true; d.t = 0; d.p.copy(p); d.v.copy(v); d.w.set(rand(-2.2, 2.2), rand(-1, 1), rand(-2.2, 2.2)); d.q.copy(q); d.s.set(sx, sy, sz); d.e = P.plat ? sz : sy; d.pose = false;
+    d.qt.setFromEuler(_e.set((P.plat ? (Math.random() < 0.5 ? 1 : -1) * 1.5708 : 0) + rand(-0.2, 0.2), 0, rand(-0.2, 0.2))).premultiply(_q.setFromAxisAngle(_v.set(0, 1, 0), rand(6.28))); P.M.setColorAt(i, t.isColor ? t : _t.setScalar(t)); P.M.instanceColor.needsUpdate = true; P.M.count = Math.max(P.M.count, i + 1);
+  }
+  slab(kind, p, sx, sy, sz, q, v) { this.reste('mur', p, sx, sy, sz, q, v, kind === 'concrete' ? _t.setRGB(1.25, 1.35, 1.4) : rand(0.8, 1.05)); }
+  /** n planches brisées. */
+  planches(p, n, l = 1.2) { for (let i = 0; i < n; i++) this.reste('bois', _b.set(p.x + rand(-0.4, 0.4), p.y + rand(-0.1, 0.3), p.z + rand(-0.4, 0.4)), l * rand(0.55, 1.15), rand(0.035, 0.06), rand(0.12, 0.24), _q2.setFromAxisAngle(_v.set(0, 1, 0), rand(6.28)), _d.set(rand(-1.6, 1.6), rand(0, 2.2), rand(-1.6, 1.6)), rand(0.55, 1)); }
+  /** Le sol a bougé sous des débris au repos : ils retombent. */
+  reveil(x, z, r) { for (const k in this.restes) { const P = this.restes[k]; for (let i = 0; i < P.M.count; i++) { const d = P.L[i]; if (d.on && d.pose && Math.abs(d.p.x - x) < r && Math.abs(d.p.z - z) < r) { d.pose = false; d.t = 0; d.v.set(0, 0, 0); if (!P.act.includes(i)) P.act.push(i); } } } }
+  /** Sol ou plancher sous un débris. */
+  sous(p) { let h = G.terrain.height(p.x, p.z); G.world.near(p.x, p.z, 0.05, b => { if (!b.lid && !b.socle || b.mat === 'metal') return; const t = b.y + b.hy; if (t > h && t < p.y + 0.35 && (b.socle || b.hy < 0.2)) { const dx = p.x - b.x, dz = p.z - b.z; if (Math.abs(dx * b.c - dz * b.s) < b.hx && Math.abs(dx * b.s + dz * b.c) < b.hz) h = t; } }); return h; }
+  tombe(P, dt) {
+    const M = P.M, A = P.act; M.visible = M.count > 0; if (!A.length) return; const at = M.instanceMatrix; let lo = 1e9, hi = -1;
+    for (let k = A.length - 1; k >= 0; k--) {
+      const i = A[k], d = P.L[i]; d.t += dt; d.v.y -= 14 * dt; d.p.addScaledVector(d.v, dt); if (d.h === undefined || d.t < dt * 1.5 || (i + this.fr) % 3 === 0 || d.p.y < d.h + 0.3) d.h = this.sous(d.p); const h = d.h + d.e * 0.4;
+      if (d.p.y < h + 0.25 && d.v.y <= 0) d.q.slerp(d.qt, 1 - Math.exp(-dt * 11)); else { const l = d.w.length(); if (l > 0.01) d.q.premultiply(_q.setFromAxisAngle(_v.copy(d.w).divideScalar(l), l * dt)); }
+      if (d.p.y < h) { d.p.y = h; if (d.v.y < -2.5) { if (d.s.x > 0.45) this.splashDust(d.p, 0.8, 2); d.v.y *= -0.16; } else d.v.y = 0; d.v.x *= 0.55; d.v.z *= 0.55; if (d.v.lengthSq() < 0.15 && d.q.angleTo(d.qt) < 0.04) { let n = 0; for (let j = 0; j < M.count; j++) { const o = P.L[j]; if (o.pose && Math.abs(o.p.x - d.p.x) < 0.5 && Math.abs(o.p.z - d.p.z) < 0.5 && Math.abs(o.p.y - d.p.y) < 0.7) n++; } d.p.y += Math.min(0.5, n * d.e * 0.55); d.pose = true; A.splice(k, 1); } }
+      this.m4.compose(d.p, d.q, d.s).toArray(at.array, i * 16); if (i < lo) lo = i; if (i > hi) hi = i;
+    }
+    at.addUpdateRange(lo * 16, (hi - lo + 1) * 16); // un seul envoi groupé
+    at.needsUpdate = true;
+  }
 
   decal(p, n, size, ref, blood) {
     const i = this.deci, q = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), n), r = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), rand(6.28));
@@ -103,6 +128,14 @@ export class FX {
     if (!settings.blood) return;
     for (let i = 0; i < 6; i++) this.add(p.x, p.y, p.z, { vx: d.x * rand(0.5, 3) + rand(-0.8, 0.8), vy: rand(-0.3, 1.4), vz: d.z * rand(0.5, 3) + rand(-0.8, 0.8), s0: 0.05, s1: rand(0.16, 0.34), r: 0.2, g: 0.012, b: 0.01, a: 0.75, life: rand(0.25, 0.5), grav: -4, drag: 2, soft: 0.15 });
   }
+
+  /** Gerbe de sang d'une blessure d'explosion. */
+  gerbe(p, n) {
+    if (!settings.blood || this.R.camera.position.distanceToSquared(p) > 90 * 90) return;
+    for (let i = 0; i < n; i++) this.add(p.x, p.y, p.z, { vx: rand(-2.4, 2.4), vy: rand(0.4, 4.2), vz: rand(-2.4, 2.4), s0: 0.05, s1: rand(0.1, 0.3), r: 0.16, g: 0.009, b: 0.008, a: 0.85, life: rand(0.35, 0.8), grav: -9, drag: 0.8, soft: 0.12 });
+  }
+  /** Tache de sang au sol sous p. */
+  flaque(p, r) { if (settings.blood) this.decal(V(p.x, G.terrain.height(p.x, p.z), p.z), G.terrain.normal(p.x, p.z, V()), r, null, true); }
 
   muzzle(p, d, k = 1, sup) {
     if (this.R.camera.position.distanceToSquared(p) > 170 * 170) return;
@@ -154,16 +187,21 @@ export class FX {
     if (on || was) M.instanceMatrix.needsUpdate = true; M.visible = on > 0; return on;
   }
 
+  /** Ordre de dessin du plus loin au plus près : tri par tranches de 20 cm, en temps linéaire. */
+  ordre(P, n) {
+    if (!this.oI || this.oI.length < n) { this.oI = new Uint16Array(n + 1024); this.oK = new Uint16Array(n + 1024); this.oC = new Uint32Array(1025); }
+    const I = this.oI, K = this.oK, C = this.oC; C.fill(0); for (let i = 0; i < n; i++) C[(K[i] = (1023 - Math.min(1023, Math.sqrt(P[i].d) * 5)) | 0) + 1]++; for (let i = 1; i < 1025; i++) C[i] += C[i - 1]; for (let i = 0; i < n; i++) I[C[K[i]]++] = i; return I;
+  }
   update(dt) {
     const T = G.terrain, P = this.p;
     for (let i = this.emit.length - 1; i >= 0; i--) { const e = this.emit[i]; e.t += dt; if (e.t > e.life) { this.emit.splice(i, 1); continue; } e.acc += dt * e.rate; let n = 0; while (e.acc > 1 && n++ < 6) { e.acc--; e.f(); } e.acc %= 1; }
     for (let i = this.smokes.length - 1; i >= 0; i--) { const s = this.smokes[i]; s.t += dt; s.r = Math.min(5.2, 0.5 + s.t * 1.7); if (s.t > s.life) this.smokes.splice(i, 1); }
     const cam = this.R.camera.position; let w = 0;
     for (let i = 0; i < P.length; i++) { const p = P[i]; p.t += dt; if (p.t >= p.life) continue; const k = Math.exp(-p.drag * dt); p.vx *= k; p.vz *= k; p.vy = p.vy * k + p.grav * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.e < 0.5) p.x += dt * 0.35; p.rot += p.rs * dt; p.d = (p.x - cam.x) ** 2 + (p.y - cam.y) ** 2 + (p.z - cam.z) ** 2; P[w++] = p; }
-    P.length = w; P.sort((a, b) => b.d - a.d);
+    P.length = w; const O = this.ordre(P, w);
     const a = this.aP.array, c = this.aC.array, m = this.aM.array, s = this.aS.array;
     for (let i = 0; i < w; i++) {
-      const p = P[i], t = p.t / p.life, i4 = i * 4, i3 = i * 3, g = p.m >= 4 ? t : 1 - (1 - t) * (1 - t);
+      const p = P[O[i]], t = p.t / p.life, i4 = i * 4, i3 = i * 3, g = p.m >= 4 ? t : 1 - (1 - t) * (1 - t);
       a[i4] = p.x; a[i4 + 1] = p.y; a[i4 + 2] = p.z; a[i4 + 3] = lerp(p.s0, p.s1, g);
       c[i4] = p.r; c[i4 + 1] = p.g; c[i4 + 2] = p.b; c[i4 + 3] = p.a * (p.fin ? Math.min(1, t / p.fin) : 1) * (1 - smooth(0.45, 1, t));
       m[i4] = p.rot; m[i4 + 1] = p.m; m[i4 + 2] = p.e; m[i4 + 3] = p.soft; s[i3] = p.vx * p.st; s[i3 + 1] = p.vy * p.st; s[i3 + 2] = p.vz * p.st;
@@ -172,7 +210,7 @@ export class FX {
     for (const b of G.bullets || []) { if (!b.tracer || b.age < 0.012 || w >= MAXP) continue; const i4 = w * 4, i3 = w * 3, L = Math.min(b.tracer, b.age * 700); a[i4] = b.p.x - b.d.x * L / 2; a[i4 + 1] = b.p.y - b.d.y * L / 2; a[i4 + 2] = b.p.z - b.d.z * L / 2; a[i4 + 3] = 0.022 + Math.sqrt((b.p.x - cam.x) ** 2 + (b.p.z - cam.z) ** 2) * 0.0009; const r = b.team ? [11, 4.2, 1.2] : [10, 6.4, 2.2]; c[i4] = r[0]; c[i4 + 1] = r[1]; c[i4 + 2] = r[2]; c[i4 + 3] = 1; m[i4] = 0; m[i4 + 1] = 4; m[i4 + 2] = 1; m[i4 + 3] = 0; s[i3] = b.d.x * L; s[i3 + 1] = b.d.y * L; s[i3 + 2] = b.d.z * L; w++; }
     this.geo.instanceCount = w; for (const at of [this.aP, this.aC, this.aM, this.aS]) { at.clearUpdateRanges(); at.addUpdateRange(0, w * at.itemSize); at.needsUpdate = true; }
 
-    this.dOn = this.fall(this.d, this.dMesh, dt, this.dOn); this.sOn = this.fall(this.sl, this.sMesh, dt, this.sOn);
+    this.dOn = this.fall(this.d, this.dMesh, dt, this.dOn); for (const k in this.restes) this.tombe(this.restes[k], dt);
     if ((this.fr = (this.fr | 0) + 1) % 10 === 0) for (let i = 0; i < MAXDEC; i++) if (this.decRef[i] && !this.decRef[i].alive) { this.dec.setMatrixAt(i, this.zero); this.decRef[i] = null; this.dec.instanceMatrix.needsUpdate = true; }
     for (const L of this.lights) { if (L.t > 0) { L.t -= dt; L.l.intensity = L.i * Math.max(0, L.t / L.d) ** 1.5; } else L.l.intensity = 0; }
   }

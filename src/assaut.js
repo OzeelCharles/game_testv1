@@ -4,11 +4,11 @@ import { G, TEAM, BASE_X, settings, hyp, rand, clamp } from './core.js';
 const REPLI = 28; // répit de la défense après la perte d'un secteur (s)
 
 export const Assaut = {
-  MAJ: 3, LENT: 0.35, // un secteur défendu ne tombe qu'à trois hommes d'avance, et moins vite qu'en Conquête
+  MAJ: 3, LENT: 0.2, // un secteur défendu ne tombe qu'à trois hommes d'avance, et moins vite qu'en Conquête
   /** Rythme de capture : lent pour l'attaque, normal pour la défense qui reprend pied. */
   vitesse(d) { return (d > 0 ? 0 : 1) === G.as.att ? this.LENT : 1; },
   /** Renforts de l'attaque, calés sur la durée et l'effectif. La défense n'en manque jamais : elle gagne en tenant. */
-  reserve: () => (settings.reserve ? Math.round(5.9 * (settings.size / 10) ** 1.3 * (settings.duration || 20) * settings.reserve) : 999),
+  reserve: () => (settings.reserve ? Math.round(4.7 * (settings.size / 10) ** 1.05 * (settings.duration || 20) * settings.reserve) : 999),
 
   /** Nouvelle partie. Renvoie l'état du mode, ou null en Conquête. */
   start(me) {

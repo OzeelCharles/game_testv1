@@ -32,7 +32,7 @@ export class Renderer {
     this.vmCam = new THREE.PerspectiveCamera(52, 1, 0.01, 10);
     this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false; this.qs = new THREE.Scene(); this.qs.add(this.quad);
-    this.scale = 1; this.fxu = { hurt: 0, supp: 0, flash: 0, desat: 0, scope: 0, drone: 0, shake: 0 };
+    this.scale = 1; this.fxu = { hurt: 0, supp: 0, flash: 0, desat: 0, scope: 0, drone: 0, boue: 0, sang: 0 };
   }
 
   setupLight() {
@@ -85,8 +85,11 @@ export class Renderer {
     this.mDown = this.mat(`uniform sampler2D t; uniform vec2 e; uniform float first; void main(){ vec3 s=texture2D(t,vUv).rgb*.25; s+=(texture2D(t,vUv+e*vec2(1,1)).rgb+texture2D(t,vUv+e*vec2(-1,1)).rgb+texture2D(t,vUv+e*vec2(1,-1)).rgb+texture2D(t,vUv+e*vec2(-1,-1)).rgb)*.1875;
       if(first>.5){ s=min(s,vec3(14.)); float l=max(s.r,max(s.g,s.b)); s*=smoothstep(1.1,3.4,l); } gl_FragColor=vec4(s,1); }`, { t: u(null), e: u(new THREE.Vector2()), first: u(0) });
     this.mUp = this.mat('uniform sampler2D t; uniform vec2 e; void main(){ vec3 s=texture2D(t,vUv).rgb*.25; s+=(texture2D(t,vUv+vec2(e.x,0)).rgb+texture2D(t,vUv-vec2(e.x,0)).rgb+texture2D(t,vUv+vec2(0,e.y)).rgb+texture2D(t,vUv-vec2(0,e.y)).rgb)*.125; s+=(texture2D(t,vUv+e).rgb+texture2D(t,vUv-e).rgb+texture2D(t,vUv+e*vec2(1,-1)).rgb+texture2D(t,vUv+e*vec2(-1,1)).rgb)*.0625; gl_FragColor=vec4(s*.8,1); }', { t: u(null), e: u(new THREE.Vector2()) }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
-    this.mFinal = this.mat(`uniform sampler2D tC,tB,tR; uniform float time,hurt,supp,flash,desat,scope,drone,rays,aspect,expo; uniform vec2 res;
+    this.mFinal = this.mat(`uniform sampler2D tC,tB,tR; uniform float time,hurt,supp,flash,desat,scope,drone,boue,sang,rays,aspect,expo; uniform vec2 res;
       float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+      // Éclaboussures : paquets irréguliers et fines gouttes, tirés d'un bruit seuillé
+      float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
+      float taches(vec2 q,float k){ float g=vn(q*3.1)*.5+vn(q*8.3+4.)*.3+vn(q*21.+9.)*.2,f=vn(q*37.)*.6+vn(q*71.+3.)*.4; return max(smoothstep(0.,.1,g-1.+.5*k)*(.75+.25*vn(q*90.)),smoothstep(0.,.07,f-1.03+.32*k)*.8); }
       vec3 aces(vec3 v){ mat3 a=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777),b=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602); v=a*v; v=(v*(v+.0245786)-.000090537)/(v*(.983729*v+.432951)+.238081); return clamp(b*v,0.,1.); }
       void main(){ vec2 q=vUv-.5, uv=vUv; float r2=dot(q*vec2(aspect,1.),q*vec2(aspect,1.));
         if(drone>.5){ float gl=step(.985,h(vec2(floor(uv.y*90.),floor(time*14.)))); uv.x+=gl*(h(vec2(time,uv.y))-.5)*.05; uv=.5+(uv-.5)*(1.+r2*.14)/(1.+.035*(aspect*aspect+1.)); uv=clamp(uv,.002,.998); }
@@ -100,9 +103,10 @@ export class Renderer {
         c=pow(c,vec3(1./2.2)); c=mix(c,c*c*(3.-2.*c),.3);
         c*=1.-smoothstep(.18,1.05,r2)*(.34+supp*.45); c+=(h(uv*res+fract(time)*91.)-.5)*(.012+drone*.08+supp*.02);
         c=mix(c,vec3(.32,.015,.01)*(.35+l),smoothstep(.12,.8,r2)*hurt*.8);
+        if(boue+sang>.01){ vec2 e=q*vec2(aspect,1.); float m=smoothstep(.05,.55,r2); if(boue>.01) c=mix(c,vec3(.115,.085,.06)*(.45+l),taches(e,m*boue)*.9); if(sang>.01) c=mix(c,vec3(.2,.008,.006)*(.35+l),taches(e+21.3,m*sang)*.8); }
         if(scope>.5){ float d=length(q*vec2(aspect,1.)); c*=smoothstep(.462,.445,d); }
         if(drone>.5){ c=mix(c,vec3(l*.95,l*1.02,l*.9)*1.1,.45); c*=.93+.07*sin(uv.y*res.y*1.6); }
-        gl_FragColor=vec4(c,1.); }`, { tC: u(null), tB: u(null), tR: u(null), time: u(0), hurt: u(0), supp: u(0), flash: u(0), desat: u(0), scope: u(0), drone: u(0), rays: u(0), aspect: u(1), expo: u(1), res: u(new THREE.Vector2()) });
+        gl_FragColor=vec4(c,1.); }`, { tC: u(null), tB: u(null), tR: u(null), time: u(0), hurt: u(0), supp: u(0), flash: u(0), desat: u(0), scope: u(0), drone: u(0), boue: u(0), sang: u(0), rays: u(0), aspect: u(1), expo: u(1), res: u(new THREE.Vector2()) });
     this.applyQuality(); addEventListener('resize', () => this.resize());
   }
 
@@ -147,11 +151,12 @@ export class Renderer {
   }
   /**
    * Faut-il redessiner la carte d'ombres ? Au plus 80 fois par seconde : au-delà, l'écart ne se voit pas et coûte un tiers de l'image.
+   * Jamais sur deux images de suite tant que le jeu dépasse 42 i/s : sinon, une image un peu lente en entraîne d'autres.
    * Une image nettement plus longue que les autres reporte les ombres de 25 ms au plus, au lieu d'ajouter leur coût au pic.
    */
   ombrer(q) {
     const t = performance.now(), dt = Math.min(100, t - (this.tR || 0)), pic = dt > (this.dtM ||= 10) * 1.4; this.tR = t; this.dtM += (dt - this.dtM) * 0.05; this.sn = (this.sn | 0) + 1; const age = t - (this.tS || 0) + 1;
-    if (!Batch.all && this.sun.shadow.map && (q.sh > 1 ? this.sn % q.sh : age < 12.5 || (pic && age < 25))) return false; this.tS = t; return true;
+    if (!Batch.all && this.sun.shadow.map && (q.sh > 1 ? this.sn % q.sh : age < 12.5 || (this.suite && age < 24) || (pic && age < 25))) { this.suite = false; return false; } this.tS = t; return (this.suite = true);
   }
   render(showVM) {
     const { r, camera: c } = this, q = Q(); r.info.reset(); this.updateSun(); c.updateMatrixWorld(); this.clock(true); const lk = Math.max(1, Math.round(78 / c.fov)) * q.lod; const vue = this.champ(); Crowd.update(c, this.sunBox); for (const g of G.world?.grass || []) g.im.visible = Batch.all || Math.hypot(Math.max(0, Math.abs((g.cx + 0.5) * 32 - c.position.x) - 16), Math.max(0, Math.abs((g.cz + 0.5) * 32 - c.position.z) - 16)) < 95 * lk; for (const b of Batch.lods) { b.sort(c.position, lk, this.sunBox, vue); if (b.sh) b.sh.visible = Batch.all || b.sh.count > 0; b.m.visible = Batch.all || b.m.count > 0; b.far.visible = Batch.all || b.far.count > 0; } r.shadowMap.autoUpdate = this.ombrer(q);
@@ -178,7 +183,7 @@ export class Renderer {
     this.mips.forEach((m, i) => { d.t.value = src.texture; d.e.value.set(1 / src.width, 1 / src.height); d.first.value = i ? 0 : 1; this.pass(this.mDown, m); src = m; });
     for (let i = this.mips.length - 1; i > 0; i--) { up.t.value = this.mips[i].texture; up.e.value.set(1 / this.mips[i].width, 1 / this.mips[i].height); this.pass(this.mUp, this.mips[i - 1]); }
     F.tC.value = this.rt2.texture; F.tB.value = this.mips[0].texture; F.tR.value = this.rays.texture; F.rays.value = ray; F.time.value = G.time % 100; F.aspect.value = c.aspect; F.expo.value = 1.16; F.res.value.set(this.W, this.H);
-    for (const k of ['hurt', 'supp', 'flash', 'desat', 'scope', 'drone']) F[k].value = this.fxu[k];
+    for (const k of ['hurt', 'supp', 'flash', 'desat', 'scope', 'drone', 'boue', 'sang']) F[k].value = this.fxu[k];
     this.pass(this.mFinal, null); this.clock(false);
   }
 

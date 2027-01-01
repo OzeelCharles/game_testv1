@@ -145,8 +145,16 @@ export class Renderer {
     if (h >= Math.PI - M) { if (v.c > -2) { v.c = -2; v.h = Math.PI; v.id++; } return v; }
     if (v.c <= -2 || h + e > v.h + M * 0.9 || h < v.h - 0.35) { v.fx = f.x; v.fz = f.z; v.h = h; v.c = Math.cos(Math.min(Math.PI, h + M)); v.id++; } return v;
   }
+  /**
+   * Faut-il redessiner la carte d'ombres ? Au plus 80 fois par seconde : au-delà, l'écart ne se voit pas et coûte un tiers de l'image.
+   * Une image nettement plus longue que les autres reporte les ombres de 25 ms au plus, au lieu d'ajouter leur coût au pic.
+   */
+  ombrer(q) {
+    const t = performance.now(), dt = Math.min(100, t - (this.tR || 0)), pic = dt > (this.dtM ||= 10) * 1.4; this.tR = t; this.dtM += (dt - this.dtM) * 0.05; this.sn = (this.sn | 0) + 1; const age = t - (this.tS || 0) + 1;
+    if (!Batch.all && this.sun.shadow.map && (q.sh > 1 ? this.sn % q.sh : age < 12.5 || (pic && age < 25))) return false; this.tS = t; return true;
+  }
   render(showVM) {
-    const { r, camera: c } = this, q = Q(); r.info.reset(); this.updateSun(); c.updateMatrixWorld(); this.clock(true); const lk = Math.max(1, Math.round(78 / c.fov)) * q.lod; const vue = this.champ(); Crowd.update(c, this.sunBox); for (const g of G.world?.grass || []) g.im.visible = Batch.all || Math.hypot(Math.max(0, Math.abs((g.cx + 0.5) * 32 - c.position.x) - 16), Math.max(0, Math.abs((g.cz + 0.5) * 32 - c.position.z) - 16)) < 95 * lk; for (const b of Batch.lods) { b.sort(c.position, lk, this.sunBox, vue); if (b.sh) b.sh.visible = Batch.all || b.sh.count > 0; b.m.visible = Batch.all || b.m.count > 0; b.far.visible = Batch.all || b.far.count > 0; } r.shadowMap.autoUpdate = !(q.sh > 1) || !this.sun.shadow.map || (this.sn = (this.sn | 0) + 1) % q.sh === 0;
+    const { r, camera: c } = this, q = Q(); r.info.reset(); this.updateSun(); c.updateMatrixWorld(); this.clock(true); const lk = Math.max(1, Math.round(78 / c.fov)) * q.lod; const vue = this.champ(); Crowd.update(c, this.sunBox); for (const g of G.world?.grass || []) g.im.visible = Batch.all || Math.hypot(Math.max(0, Math.abs((g.cx + 0.5) * 32 - c.position.x) - 16), Math.max(0, Math.abs((g.cz + 0.5) * 32 - c.position.z) - 16)) < 95 * lk; for (const b of Batch.lods) { b.sort(c.position, lk, this.sunBox, vue); if (b.sh) b.sh.visible = Batch.all || b.sh.count > 0; b.m.visible = Batch.all || b.m.count > 0; b.far.visible = Batch.all || b.far.count > 0; } r.shadowMap.autoUpdate = this.ombrer(q);
     r.setRenderTarget(this.rt); r.clear(); r.render(this.scene, c);
     const D = this.rt.depthTexture;
     if (q.ao) {

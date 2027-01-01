@@ -465,7 +465,7 @@ export class World {
   }
 
   update(dt) {
-    this.windU.value = G.time; this.flock(); for (let i = this.pending.length - 1; i >= 0; i--) { const p = this.pending[i]; p.t -= dt; if (p.t <= 0) { this.pending.splice(i, 1); p.f(); } }
+    this.windU.value = G.time; this.flock(); const L = this.pending, t0 = performance.now(); for (let i = 0, n = L.length; i < n;) { const p = L[i]; p.t -= dt; if (p.t <= 0 && performance.now() - t0 < 2) { L.splice(i, 1); n--; p.f(); } else i++; } // un gros éboulement s'étale sur quelques images
     for (const f of this.forts) if (f.prog < 1) { f.prog = Math.min(1, f.prog + dt * 3); this.scaleFort(f); }
     for (let i = this.falling.length - 1; i >= 0; i--) { const f = this.falling[i]; f.t += dt; if (f.a < 1.5) { f.w += dt * 1.6 * Math.sin(f.a + 0.12); f.a = Math.min(1.5, f.a + f.w * dt); f.m.quaternion.setFromAxisAngle(f.ax, f.a).multiply(f.q0); if (f.a >= 1.5) { G.fx.splashDust(f.m.position.clone().add(V(-f.ax.z * -2.5, 0, -f.ax.x * 2.5)), 1.4, 6); G.audio.at('thud', f.m.position, 0.7); f.t = 0; } } else { f.m.position.y -= Math.max(0, f.t - 14) * dt * 0.12; if (f.t > 24) { this.scene.remove(f.m); this.falling.splice(i, 1); } } }
   }

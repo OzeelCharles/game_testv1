@@ -115,3 +115,12 @@ Bots contre bots, derniers réglages. 10 contre 10, 10 min : 3 victoires de l'at
 | Char | 144 | 126 | 0,2 % |
 
 Tests : `node tests/smoke.mjs` prend environ 95 s. Ne pas le couper avec un délai plus court : Chrome est alors tué et le test affiche à tort « onglet planté ».
+
+## Retouche : à-coups en 32 contre 32
+
+- Ombres redessinées au plus 80 fois par seconde, et reportées de 25 ms au plus pendant une image longue (`Renderer.ombrer`).
+- Shader des sapins et feuillus abattus préparé au chargement.
+- Éboulements étalés : 2 ms de travail par image au plus (`World.pending`).
+- Interface : textes écrits seulement s'ils changent, mini-carte dessinée à part.
+
+Avant / après, 3 mesures alternées de 6 s par scène : bombardement 125 → 133 i/s, images > 16,7 ms 0,9 → 0,4 % ; combat 137 → 138 i/s, 0,5 → 0,3 % ; village 139 → 133 i/s, 0,4 → 0,5 % (écart du même ordre que la variation entre mesures). Pire image : 146 → 39 ms.

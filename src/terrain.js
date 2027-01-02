@@ -1,21 +1,23 @@
 // Terrain déformable : champ de hauteur 0,5 m, creusable en temps réel.
 import * as THREE from 'three';
 import { A } from './assets.js';
-import { caster } from './mesh.js';
+import { RELIEF } from './textures.js';
 import { G, BIG, inBase, PLAY_X, PLAY_Z, BASE_X, BASE_Z, WORLD, HALF, clamp, lerp, sat, smooth, fbm, vnoise, hyp } from './core.js';
+import { HILLS, roadZ, ville } from './carte.js';
 
 const N = WORLD * 2, S = N + 1, CELL = WORLD / N, CH = 64, NC = N / CH;
 
-/** Buttes et creux [x, z, rayon, hauteur], répétés par symétrie centrale : même terrain pour chaque camp. */
-const HILLS = [[-30, 47, 13, 4.6], [-29, -73, 14, 4.8], [-86, 66, 16, 6], [-90, -66, 17, 6.5], [-58, 29, 11, 3], [-57, -27, 11, 2.6], [-28, 2, 11, -2], [-8, 60, 12, -2], [0, 0, 24, 1.3], [-58, 90, 15, 4.5], ...(BIG ? [[-31, 90, 14, 5], [-30, -128, 15, 5.5], [-60, 122, 15, 3.5], [-90, 122, 16, 6], [-92, -112, 17, 6], [-4, 88, 12, -2], [-38, 150, 15, 5]] : [])].flatMap(([x, z, r, h]) => [[x, z, r, h], [-x, -z, r, h]]);
 /** Talus de terre qui ferme chaque base : une sortie pour la route, deux pour l'infanterie. */
 function berm(x, z) {
   const X = Math.abs(x), Z = x < 0 ? -z : z; if (X < BASE_X - 7 || Math.abs(Z) > BASE_Z + 7) return 0; const d = X < BASE_X ? hyp(X - BASE_X, Math.max(0, Math.abs(Z) - BASE_Z)) : Math.min(X - BASE_X, Math.abs(Math.abs(Z) - BASE_Z)), out = Math.abs(Z) > BASE_Z && X < BASE_X ? hyp(BASE_X - X, Math.abs(Z) - BASE_Z) : d;
-  let k = 1 - smooth(0.9, 5.4, out); if (X < BASE_X + 7) { const rz = Math.sin(X * 0.028) * 5; k *= smooth(4.2, 6.4, Math.abs(Z - rz)) * smooth(1.8, 3.6, Math.abs(Math.abs(Z) - 20)); } return k * (1.25 + vnoise(x * 0.35, z * 0.35) * 0.25);
+  let k = 1 - smooth(0.9, 5.4, out); if (X < BASE_X + 7) { k *= smooth(4.2, 6.4, Math.abs(z - roadZ(x))) * smooth(1.8, 3.6, Math.abs(Math.abs(Z) - 20)); } return k * (1.25 + vnoise(x * 0.35, z * 0.35) * 0.25);
 }
 
-/** Ondulation naturelle, symétrique par rapport au centre. */
-const onde = (x, z) => { const n = (x, z) => fbm(x * 0.011 + 5, z * 0.011 - 3, 3) * 4.4 + fbm(x * 0.05, z * 0.05 + 30, 3) * 0.78; return n(x, z) + n(-x, -z); }; let plat;
+/** Ondulation naturelle ; la ville est bâtie sur un replat. */
+const onde = (x, z) => (fbm(x * 0.011 + 5, z * 0.011 - 3, 3) * 6 + fbm(x * 0.05, z * 0.05 + 30, 3) * 1.1) * (1 - 0.68 * ville(x, z)); const plat = [];
+
+/** Neutralise les matrices par élément de BatchedMesh : voir Terrain.build. */
+const SANS_LOT = s => { s.vertexShader = '#undef USE_BATCHING\n' + s.vertexShader; };
 
 export class Terrain {
   constructor(scene) {
@@ -25,8 +27,9 @@ export class Terrain {
   idx(i, j) { return j * S + i; }
   /** Relief de base, grandes ondulations. */
   static base(x, z) {
-    let h = onde(x, z); for (const [a, b, r, k] of HILLS) { const q = ((x - a) ** 2 + (z - b) ** 2) / (r * r); if (q < 7) h += k * Math.exp(-q); }
-    const k = smooth(BASE_X - 5, BASE_X + 3, Math.abs(x)) * (1 - smooth(BASE_Z - 1, BASE_Z + 8, Math.abs(z))); if (k > 0) h = lerp(h, (plat ??= onde(104, 0)) + fbm(x * 0.2, z * 0.2, 2) * 0.12, k); // cour de base nivelée
+    let h = onde(x, z) + 2.6 * Math.exp(-(((x + 10) / 20) ** 2)); // dos de terrain où passe la première ligne
+    for (const [a, b, r, k] of HILLS) { const q = ((x - a) ** 2 + (z - b) ** 2) / (r * r); if (q < 7) h += k * Math.exp(-q); }
+    const k = smooth(BASE_X - 5, BASE_X + 3, Math.abs(x)) * (1 - smooth(BASE_Z - 1, BASE_Z + 8, Math.abs(z))); if (k > 0) h = lerp(h, (plat[+(x > 0)] ??= onde(x > 0 ? 104 : -104, 0)) + fbm(x * 0.2, z * 0.2, 2) * 0.12, k); // cour de base nivelée
     return h + berm(x, z) + 3.6 * smooth(-2, 9, Math.max(Math.abs(x) - PLAY_X, Math.abs(z) - PLAY_Z));
   }
 
@@ -94,8 +97,19 @@ export class Terrain {
         mix[m + 2] *= 1 - sat(k * 1.5); mix[m + 1] = Math.max(mix[m + 1] * 0.6, q < 0.45 ? 150 : 0);
       }
     });
-    if (live) this.touch(reg, x, z, R);
+    if (live) { this.ebouler(x, z, r * 1.5); this.touch(reg, x, z, R); }
   }
+  /**
+   * La terre meuble ne tient pas à pic : au-delà de 50° environ elle glisse vers le bas, sans gain ni perte.
+   * Les parois boisées des tranchées tiennent, sauf si ce qui les retenait vient d'être soufflé (sd modifiée par World).
+   */
+  ebouler(x, z, r, n = 3) {
+    const H = this.h, MAX = 0.62, sd = this.tenu; for (let p = 0; p < n; p++) this.each(x - r, z - r, x + r, z + r, (px, pz, o) => {
+      if (this.dur[o] || hyp(px - x, pz - z) > r) return; for (const q of [1, S, -1, -S]) { const v = o + q, d = H[o] - H[v]; if (!(d > MAX) || this.dur[v]) continue; if (sd && sd[o] >= 0 !== sd[v] >= 0 && hyp(px - x, pz - z) > r * 0.6) continue; const m = Math.min((d - MAX) * 0.5, Math.max(0, H[o] - this.bed(px, pz, o, 2.7)), Math.max(0, this.orig[v] + 2.5 - H[v])); if (m < 0.004) continue; H[o] -= m; H[v] += m; this.mix[o * 4 + 2] = this.mix[v * 4 + 2] = 0; }
+    });
+  }
+  /** Change la couche k du sol (0 brûlé, 1 humide, 2 herbe, 3 gravats) autour d'un point, sans toucher au relief. */
+  teinte(x, z, r, k, v) { this.salir(this.each(x - r, z - r, x + r, z + r, (px, pz, o) => { const q = hyp(px - x, pz - z) / r; if (q < 1) this.mix[o * 4 + k] = lerp(this.mix[o * 4 + k], v, 1 - q * q); })); }
   /** Coup de pelle : dh < 0 creuse, dh > 0 remblaie. */
   dig(x, z, r, dh) {
     const lim = this.orig;
@@ -103,7 +117,7 @@ export class Terrain {
       const q = hyp(px - x, pz - z) / r; if (q >= 1 || this.dur[o]) return;
       let nh = Math.min(this.h[o] + dh * Math.min(1, (1 - q) * 2.2), lim[o] + 1.9); if (dh < 0 && nh < lim[o] - 0.1) nh = Math.min(this.h[o], Math.max(nh, this.bed(px, pz, o, 1.9))); this.h[o] = nh; this.mix[o * 4 + 2] = 0;
     });
-    this.touch(reg, x, z, r + 0.5);
+    if (dh < 0) this.ebouler(x, z, r + 0.6, 2); this.touch(reg, x, z, r + 0.5);
   }
   /** Ajoute des gravats sous un bâtiment qui s'effondre. */
   rubble(x, z, r, dh) {
@@ -114,45 +128,55 @@ export class Terrain {
     });
     this.touch(reg, x, z, r);
   }
-  touch([i0, j0, i1, j1], x, z, r) {
+  touch(reg, x, z, r) { this.salir(reg); for (const f of this.listeners) f(x, z, r); }
+  /** Cases à renvoyer au GPU. */
+  salir([i0, j0, i1, j1]) {
     for (let cj = Math.max(0, Math.floor((j0 - 1) / CH)); cj <= Math.min(NC - 1, Math.floor((j1 + 1) / CH)); cj++)
       for (let ci = Math.max(0, Math.floor((i0 - 1) / CH)); ci <= Math.min(NC - 1, Math.floor((i1 + 1) / CH)); ci++) {
         const c = this.chunks[cj * NC + ci]; if (!c) continue; this.dirty.add(c);
         c.r[0] = Math.min(c.r[0], i0 - 1); c.r[1] = Math.min(c.r[1], j0 - 1); c.r[2] = Math.max(c.r[2], i1 + 1); c.r[3] = Math.max(c.r[3], j1 + 1);
       }
-    for (const f of this.listeners) f(x, z, r);
   }
   /** Rend au relief et au sol leur état d'origine. */
   restore() { this.h.set(this.orig); this.mix.set(this.mix0); for (const c of this.chunks) { c.r = [c.ci * CH, c.cj * CH, (c.ci + 1) * CH, (c.cj + 1) * CH]; this.dirty.add(c); } this.flush(); }
   flush() { for (const c of this.dirty) this.fill(c); this.dirty.clear(); }
 
   fill(c) {
-    const { pos, nor, mx, ci, cj, r, mesh } = c, H = this.h, W = CH + 1;
+    const { pos, nor, mx, ci, cj, r, box } = c, H = this.h, W = CH + 1;
     const i0 = Math.max(0, r[0] - ci * CH), i1 = Math.min(CH, r[2] - ci * CH), j0 = Math.max(0, r[1] - cj * CH), j1 = Math.min(CH, r[3] - cj * CH);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const gi = ci * CH + i, gj = cj * CH + j, o = gj * S + gi, v = j * W + i;
-      pos[v * 3 + 1] = H[o];
+      const y = (pos[v * 3 + 1] = H[o]); if (y < box.min.y) box.min.y = y; if (y > box.max.y) box.max.y = y;
       const nx = H[o - (gi > 0 ? 1 : 0)] - H[o + (gi < N ? 1 : 0)], nz = H[o - (gj > 0 ? S : 0)] - H[o + (gj < N ? S : 0)], l = 1 / Math.sqrt(nx * nx + 4 * CELL * CELL + nz * nz);
       nor[v * 3] = nx * l; nor[v * 3 + 1] = 2 * CELL * l; nor[v * 3 + 2] = nz * l;
       for (let k = 0; k < 4; k++) mx[v * 4 + k] = this.mix[o * 4 + k];
     }
-    if (i0 > i1 || j0 > j1) { c.r = [1e9, 1e9, -1e9, -1e9]; return; } const a = mesh.geometry.attributes; for (const [t, k] of [[a.position, 3], [a.normal, 3], [a.aMix, 4]]) { t.addUpdateRange(j0 * W * k, (j1 - j0 + 1) * W * k); t.needsUpdate = true; } // seules les lignes touchées sont renvoyées au GPU
-    c.r = [1e9, 1e9, -1e9, -1e9]; mesh.geometry.computeBoundingSphere();
+    if (i0 > i1 || j0 > j1) { c.r = [1e9, 1e9, -1e9, -1e9]; return; } const a = this.geo?.attributes; if (a) for (const [t, k] of [[a.position, 3], [a.normal, 3], [a.aMix, 4]]) { t.addUpdateRange((c.v0 + j0 * W) * k, (j1 - j0 + 1) * W * k); t.needsUpdate = true; } // seules les lignes touchées sont renvoyées au GPU
+    c.r = [1e9, 1e9, -1e9, -1e9];
   }
 
+  /**
+   * Tout le sol tient dans un seul maillage, dessiné en une commande (WEBGL_multi_draw) : une plage d'index par carreau visible, du plus proche au plus lointain.
+   * Three réserve ce chemin à BatchedMesh : on en prend le drapeau, sans ses matrices (les sommets sont déjà en place).
+   */
   build() {
-    this.orig = this.h.slice(); this.mix0 = this.mix.slice();
-    const W = CH + 1, idx = [];
-    for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) { const a = j * W + i; idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
-    const index = new THREE.BufferAttribute(new Uint16Array(idx), 1); this.mat = this.material();
+    this.orig = this.h.slice(); this.mix0 = this.mix.slice(); const W = CH + 1, NV = W * W, n = NC * NC, ext = this.outer(), ne = ext.pos.length / 3, NI = CH * CH * 6, tot = n * NV + ne;
+    const pos = new Float32Array(tot * 3), nor = new Float32Array(tot * 3), mx = new Uint8Array(tot * 4), idx = new Uint32Array(n * NI + ext.idx.length); this.mat = this.material(); pos.set(ext.pos, n * NV * 3); nor.set(ext.nor, n * NV * 3); mx.set(ext.mix, n * NV * 4); ext.idx.forEach((v, i) => { idx[n * NI + i] = v + n * NV; });
+    for (let k = 0, e = 0; k < n; k++) for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) { const a = k * NV + j * W + i; idx[e++] = a; idx[e++] = a + W; idx[e++] = a + 1; idx[e++] = a + 1; idx[e++] = a + W; idx[e++] = a + W + 1; }
     for (let cj = 0; cj < NC; cj++) for (let ci = 0; ci < NC; ci++) {
-      const g = new THREE.BufferGeometry(), pos = new Float32Array(W * W * 3), nor = new Float32Array(W * W * 3), mx = new Uint8Array(W * W * 4);
-      for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const v = (j * W + i) * 3, o = ((cj * CH + j) * S + ci * CH + i) * 2, F = this.off; pos[v] = (ci * CH + i) * CELL - HALF + (F ? F[o] : 0); pos[v + 2] = (cj * CH + j) * CELL - HALF + (F ? F[o + 1] : 0); }
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aMix', new THREE.BufferAttribute(mx, 4, true)); g.setIndex(index);
-      const mesh = new THREE.Mesh(g, this.mat); caster(mesh); mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; this.scene.add(mesh);
-      const c = { ci, cj, pos, nor, mx, mesh, r: [ci * CH, cj * CH, (ci + 1) * CH, (cj + 1) * CH] }; this.chunks.push(c); this.fill(c);
+      const v0 = this.chunks.length * NV, c = { ci, cj, v0, pos: pos.subarray(v0 * 3, (v0 + NV) * 3), nor: nor.subarray(v0 * 3, (v0 + NV) * 3), mx: mx.subarray(v0 * 4, (v0 + NV) * 4), deb: this.chunks.length * NI * 4, d: 0, r: [ci * CH, cj * CH, (ci + 1) * CH, (cj + 1) * CH] };
+      for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const v = (j * W + i) * 3, o = ((cj * CH + j) * S + ci * CH + i) * 2, F = this.off; c.pos[v] = (ci * CH + i) * CELL - HALF + (F ? F[o] : 0); c.pos[v + 2] = (cj * CH + j) * CELL - HALF + (F ? F[o + 1] : 0); }
+      const L = CH * CELL; c.box = new THREE.Box3(new THREE.Vector3(ci * L - HALF - 1, 1e9, cj * L - HALF - 1), new THREE.Vector3((ci + 1) * L - HALF + 1, -1e9, (cj + 1) * L - HALF + 1)); this.chunks.push(c); this.fill(c);
     }
-    this.outer();
+    const g = (this.geo = new THREE.BufferGeometry()); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aMix', new THREE.BufferAttribute(mx, 4, true)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    const m = (this.mesh = new THREE.Mesh(g, this.mat)); Object.assign(m, { isBatchedMesh: true, _colorsTexture: null, _multiDrawInstances: null, _multiDrawStarts: new Int32Array(n + 1), _multiDrawCounts: new Int32Array(n + 1), _multiDrawCount: 0, frustumCulled: false, receiveShadow: true, castShadow: true, matrixAutoUpdate: false });
+    const d = (m.customDepthMaterial = new THREE.MeshDepthMaterial({ colorWrite: false })); d.onBeforeCompile = SANS_LOT; d.customProgramCacheKey = () => 'sol';
+    const F = new THREE.Frustum(), P = new THREE.Matrix4(), vus = [], tri = (a, b) => a.d - b.d; m.userData.fin = [n * NI * 4, ext.idx.length];
+    const choisit = (cam, loin) => {
+      F.setFromProjectionMatrix(P.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); vus.length = 0; const p = cam.position; for (const c of this.chunks) if (F.intersectsBox(c.box)) { if (loin) c.d = Math.max(0, Math.abs((c.ci + 0.5) * 32 - HALF - p.x) - 16) ** 2 + Math.max(0, Math.abs((c.cj + 0.5) * 32 - HALF - p.z) - 16) ** 2; vus.push(c); } if (loin) vus.sort(tri);
+      let k = 0; for (const c of vus) { m._multiDrawStarts[k] = c.deb; m._multiDrawCounts[k++] = NI; } if (loin) { m._multiDrawStarts[k] = m.userData.fin[0]; m._multiDrawCounts[k++] = m.userData.fin[1]; } m._multiDrawCount = k;
+    };
+    m.onBeforeRender = (r, s, cam) => choisit(cam, true); m.onBeforeShadow = (r, o, cam, sc) => choisit(sc, false); this.scene.add(m);
   }
 
   /** Paysage lointain jusqu'à l'horizon. */
@@ -168,23 +192,23 @@ export class Terrain {
       }
     }
     for (let k = 0; k < K; k++) for (let p = 0; p < P; p++) { const a = k * P + p, b = k * P + (p + 1) % P, c = a + P, d = b + P; idx.push(a, b, c, b, d, c); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aMix', new THREE.BufferAttribute(new Uint8Array(mix.map(v => clamp(v, 0, 255))), 4, true)); g.setIndex(idx); g.computeVertexNormals();
-    if (g.attributes.normal.getY(P * 5) < 0) { g.setIndex(idx.reverse()); g.computeVertexNormals(); }
-    const m = new THREE.Mesh(g, this.mat); m.matrixAutoUpdate = false; this.scene.add(m);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.getY(P * 5) < 0) { g.setIndex(idx.reverse()); g.computeVertexNormals(); }
+    return { pos, nor: g.attributes.normal.array, mix: mix.map(v => clamp(v, 0, 255)), idx };
   }
 
   material() {
     this.wetU = { value: 0 }; const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { gDiff: { value: A.gDiff }, gNor: { value: A.gNor }, gArm: { value: A.gArm }, wetU: this.wetU });
+      SANS_LOT(s); Object.assign(s.uniforms, { gDiff: { value: A.gDiff }, gNor: { value: A.gNor }, gArm: { value: A.gArm }, wetU: this.wetU });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMix; varying vec4 vMix; varying vec3 vW; varying vec3 vNW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMix=aMix; vW=(modelMatrix*vec4(position,1.)).xyz; vNW=normal;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
         precision highp sampler2DArray; uniform float wetU; uniform sampler2DArray gDiff,gNor,gArm; varying vec4 vMix; varying vec3 vW; varying vec3 vNW;
+        ${RELIEF}
         float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y);}
         float gPud,gRough; vec3 gN;
-        vec2 gX,gY; void layer(float w,float l,vec2 uv,float k,inout vec3 c,inout vec3 n,inout vec3 a){ if(w<.01)return; vec2 x=gX*k,y=gY*k; c+=w*textureGrad(gDiff,vec3(uv,l),x,y).rgb; n+=w*(textureGrad(gNor,vec3(uv,l),x,y).xyz*2.-1.); a+=w*textureGrad(gArm,vec3(uv,l),x,y).rgb; }`)
+        vec2 gX,gY; void layer(float w,float l,vec2 uv,float k,inout vec3 c,inout vec3 n,inout vec3 a){ if(w<.01)return; vec2 x=gX*k,y=gY*k; c+=w*textureGrad(gDiff,vec3(uv,l),x,y).rgb; n+=w*rz(textureGrad(gNor,vec3(uv,l),x,y)); a+=w*textureGrad(gArm,vec3(uv,l),x,y).rgb; }`)
         .replace('#include <map_fragment>', `
         vec3 nw=normalize(vNW); vec2 p=vW.xz; gX=dFdx(p); gY=dFdy(p); vec3 wx=dFdx(vW),wy=dFdy(vW); float big=vn(p*.07),mid=vn(p*.42),fine=vn(p*2.3);
         float steep=smoothstep(.80,.60,nw.y+(mid-.5)*.12);

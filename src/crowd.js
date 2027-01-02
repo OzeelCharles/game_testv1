@@ -1,6 +1,6 @@
 // Dessin groupé des soldats et de leurs armes : quelques appels pour toute la foule au lieu de deux à quatre par homme.
 import * as THREE from 'three';
-import { Batch, caster, shadowProxy, ombre } from './mesh.js';
+import { Batch, caster, shadowProxy, ombre, alleger } from './mesh.js';
 import { V } from './core.js';
 import { moignonGeo } from './membres.js';
 
@@ -18,23 +18,26 @@ export function skinShader(s) { s.uniforms.bT = bT; for (const k in SKIN) s.vert
 
 export const Crowd = {
   bodies: new Set(), guns: {}, groups: null,
-  /** geo(camp, allégé), mat(camp), armes : id -> [[géométrie, matière]...], os(corps, i, sortie). */
+  /** Trois niveaux de détail par camp ; geo(camp, allégé), mat(camp), armes : id -> [[géométrie, matière]...], os(corps, i, sortie). */
   init(scene, geo, mat, gunParts, bone) {
     this.scene = scene; this.parts = gunParts; this.bone = bone; const mk = (g0, m) => { const g = new THREE.InstancedBufferGeometry(); for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); g.setIndex(g0.index); const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aS', a); g.instanceCount = 0; const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.matrixAutoUpdate = false; o.receiveShadow = true; o.a = a; o.g = g; scene.add(o); return o; };
-    this.groups = [0, 1].flatMap(t => [false, true].map(l => mk(geo(t, l), mat(t)))); const d = new THREE.MeshDepthMaterial(); d.onBeforeCompile = skinShader; d.customProgramCacheKey = () => 'foule'; this.sh = mk(geo(0, true), ombre(THREE.DoubleSide)); this.sh.castShadow = true; this.sh.customDepthMaterial = d; this.moi = new THREE.InstancedMesh(moignonGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), 64); this.moi.frustumCulled = false; this.moi.receiveShadow = true; this.moi.count = 0; scene.add(this.moi);
+    const loin = g => { const os = g.attributes.skinIndex, k = g.attributes.aB, nor = g.attributes.normal; return [alleger(g, 0.045, i => os.getX(i) + '/' + k.getX(i) + (nor.getZ(i) > 0)), alleger(g, 0.045, i => os.getX(i))]; }, [l0, so] = loin(geo(0, true)), [l1] = loin(geo(1, true));
+    this.groups = [0, 1].flatMap(t => [geo(t, false), geo(t, true), t ? l1 : l0].map(g => mk(g, mat(t)))); const d = new THREE.MeshDepthMaterial({ colorWrite: false }); d.onBeforeCompile = skinShader; d.customProgramCacheKey = () => 'foule'; this.sh = mk(so, ombre(THREE.DoubleSide)); this.sh.castShadow = true; this.sh.customDepthMaterial = d; this.moi = new THREE.InstancedMesh(moignonGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), 64); this.moi.frustumCulled = false; this.moi.receiveShadow = true; this.moi.count = 0; scene.add(this.moi);
   },
-  gun(id) { return (this.guns[id] ||= this.parts(id).map(([g, m]) => { const o = new THREE.InstancedMesh(g, m, MAX); o.frustumCulled = false; o.receiveShadow = true; o.count = 0; o.userData.sc = 0; caster(o); shadowProxy(o, g); this.scene.add(o); return o; })); },
+  /** Copie de matière réservée aux instances : partagée avec l'arme en main, Three recalculerait son programme à chaque image. */
+  mat(m) { let c = (this.mats ||= new Map()).get(m); if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; this.mats.set(m, c); } return c; },
+  gun(id) { return (this.guns[id] ||= this.parts(id).map(([g, m]) => { const o = new THREE.InstancedMesh(g, this.mat(m), MAX); o.frustumCulled = false; o.receiveShadow = true; o.count = 0; o.userData.sc = 0; caster(o); shadowProxy(o, g); this.scene.add(o); return o; })); },
   /** Range les corps visibles et ceux qui portent une ombre dans le champ, puis envoie leurs os. */
   update(cam, sun) {
-    if (!this.groups) return; _f.setFromProjectionMatrix(_p.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const D = tex.image.data, c = cam.position, k = cam.fov / 78, n = [0, 0, 0, 0], { x, y } = sun, R = sun.R + 2.5; let row = 0, ns = 0, nm = 0; for (const id in this.guns) for (const o of this.guns[id]) o.count = o.userData.sc = 0;
+    if (!this.groups) return; _f.setFromProjectionMatrix(_p.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const D = tex.image.data, c = cam.position, k = cam.fov / 78, n = [0, 0, 0, 0, 0, 0], { x, y } = sun, R = sun.R + 2.5; let row = 0, ns = 0, nm = 0; for (const id in this.guns) for (const o of this.guns[id]) o.count = o.userData.sc = 0;
     const armes = [];
     for (const b of this.bodies) {
       if (!b.mesh.visible && !b.gun?.visible) continue; const p = b.J.C; _s.center.copy(p); const vu = _f.intersectsSphere(_s), om = Math.abs(p.dot(x) - sun.a) < R && Math.abs(p.dot(y) - sun.b) < R; if (!vu && !om) continue; const d = p.distanceToSquared(c) * k * k;
-      if (b.mesh.visible && row < MAX) { const o = row * NB * 12; for (let i = 0; i < NB; i++) { const z = b.cut?.[i]; if (z) { const q = o + i * 12; for (let j = 0; j < 12; j++) D[q + j] = 0; D[q + 3] = z.x; D[q + 7] = z.y; D[q + 11] = z.z; continue; } const e = this.bone(b, i, _m).elements, q = o + i * 12; D[q] = e[0]; D[q + 1] = e[4]; D[q + 2] = e[8]; D[q + 3] = e[12]; D[q + 4] = e[1]; D[q + 5] = e[5]; D[q + 6] = e[9]; D[q + 7] = e[13]; D[q + 8] = e[2]; D[q + 9] = e[6]; D[q + 10] = e[10]; D[q + 11] = e[14]; } if (vu) { const g = b.team * 2 + (d < 200 ? 0 : 1); this.groups[g].a.array[n[g]++] = row; } if (om) this.sh.a.array[ns++] = row; row++; if (b.moi && vu && d < 2500) for (const [j, p, r] of b.moi) if (nm < 64) { _q.setFromUnitVectors(UP, _d.subVectors(j, p).normalize()); this.moi.setMatrixAt(nm++, _m.compose(j, _q, _d.setScalar(r))); } }
+      if (b.mesh.visible && row < MAX) { const o = row * NB * 12; for (let i = 0; i < NB; i++) { const z = b.cut?.[i]; if (z) { const q = o + i * 12; for (let j = 0; j < 12; j++) D[q + j] = 0; D[q + 3] = z.x; D[q + 7] = z.y; D[q + 11] = z.z; continue; } const e = this.bone(b, i, _m).elements, q = o + i * 12; D[q] = e[0]; D[q + 1] = e[4]; D[q + 2] = e[8]; D[q + 3] = e[12]; D[q + 4] = e[1]; D[q + 5] = e[5]; D[q + 6] = e[9]; D[q + 7] = e[13]; D[q + 8] = e[2]; D[q + 9] = e[6]; D[q + 10] = e[10]; D[q + 11] = e[14]; } if (vu) { const g = b.team * 3 + (d < 200 ? 0 : d < 1600 ? 1 : 2); this.groups[g].a.array[n[g]++] = row; } if (om) this.sh.a.array[ns++] = row; row++; if (b.moi && vu && d < 2500) for (const [j, p, r] of b.moi) if (nm < 64) { _q.setFromUnitVectors(UP, _d.subVectors(j, p).normalize()); this.moi.setMatrixAt(nm++, _m.compose(j, _q, _d.setScalar(r))); } }
       if (b.gun?.visible && (!b.dead || d < 3600)) { const s = om && !b.dead && d < 625; if (vu || s) armes.push([b, s]); }
     }
     for (let t = 1; t >= 0; t--) for (const [b, s] of armes) if (s === !!t) { b.gun.updateMatrix(); for (const o of this.gun(b.gunId)) if (o.count < MAX) { b.gun.matrix.toArray(o.instanceMatrix.array, o.count++ * 16); if (t) o.userData.sc++; } }
-    if (Batch.all) { for (let g = 0; g < 4; g++) if (!n[g]) n[g] = 1; ns ||= 1; nm ||= 1; } this.moi.count = nm; this.moi.visible = nm > 0; if (nm) { const a = this.moi.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, nm * 16); a.needsUpdate = true; } if (row) tex.needsUpdate = true;
+    if (Batch.all) { for (let g = 0; g < 6; g++) if (!n[g]) n[g] = 1; ns ||= 1; nm ||= 1; } this.moi.count = nm; this.moi.visible = nm > 0; if (nm) { const a = this.moi.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, nm * 16); a.needsUpdate = true; } if (row) tex.needsUpdate = true;
     this.groups.forEach((o, g) => { o.g.instanceCount = n[g]; o.visible = n[g] > 0; if (n[g]) { o.a.clearUpdateRanges(); o.a.addUpdateRange(0, n[g]); o.a.needsUpdate = true; } }); this.sh.g.instanceCount = ns; this.sh.visible = ns > 0; if (ns) { this.sh.a.clearUpdateRanges(); this.sh.a.addUpdateRange(0, ns); this.sh.a.needsUpdate = true; }
     for (const id in this.guns) for (const o of this.guns[id]) { if (Batch.all && !o.count) o.count = o.userData.sc = 1; o.visible = o.count > 0; if (o.count) { const a = o.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, o.count * 16); a.needsUpdate = true; } }
   },

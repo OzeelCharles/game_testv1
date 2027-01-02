@@ -151,3 +151,47 @@ Attaque / défense rééquilibrée en conséquence (capture plus lente, moins de
 - Particules triées en temps linéaire, débris envoyés en un bloc, véhicules garés calculés 20 fois par seconde, matériaux séparés par type de maillage (`demele`).
 
 Avant / après ce lot, en 32 contre 32, qualité Haute, 1920x1080, deux mesures alternées de 6 s : tranchée 143 → 139 i/s, village 135 → 133, combat 135 → 122, bombardement 125 → 117. Images > 16,7 ms : moins de 1 %, sauf une mesure de bombardement à 2,6 % (l'ancienne version : 1,7 %).
+
+# Cinquième lot : carte asymétrique, armes modulables, route
+
+- **Carte** : ville et base bétonnée à l'ouest (Bleus), deux lignes de tranchées, no man's land, puis bois brûlé et bivouac de rondins à l'est (Rouges). En Conquête, les Bleus partent avec A et B.
+- **Route centrale** : dalles de béton qui se fendent, sautent et cèdent sous les obus, les chars et un tir de harcèlement régulier.
+- **Terrain** : la terre meuble s'éboule au lieu de rester à pic ; arbres, planches, sacs, toits, décors et épaves suivent le sol ou tombent.
+- **Attaque / défense** : attaque intouchable pendant la préparation ; les bots défenseurs fortifient et tiennent leur ligne.
+- **Armes** : PKM, Vityaz et Glock refaits ; L85A1, MP5, Benelli M1, VSS et M1911 ajoutés ; accessoires, choix de grenade, recul qui ne revient qu'en partie.
+
+Équilibre, bots seuls. Conquête 10 contre 10, 3 parties de 20 min : secteur B bleu 46 %, rouge 44 %. Attaque / défense, capture à 0,3 : 1 victoire de l'attaque, 2 de la défense en 10 contre 10 ; non conclu en 32 contre 32. Petit échantillon.
+
+Tests : quatre navigateurs à la fois au plus ; au-delà, la carte graphique perd des contextes WebGL.
+
+## Optimisation du cinquième lot
+
+- **Textures** : fichiers en AVIF, compressés au chargement en BC7 et BC5 pour rester compressés en mémoire vidéo (`src/textures.js`, `src/compress.js`) ; repli sans compression si la carte ne la gère pas.
+- **Rendu** : arme en main seule à garder son anticrénelage après la composition, murs dessinés avant le sol, lots triés du plus proche au plus lointain et par champ de caméra, soldats allégés au-delà de 40 m et dans les ombres.
+- **Sol** : un seul maillage et une seule commande de dessin par passe (`Terrain.build`) au lieu d'une centaine.
+- **Images longues** : programmes compilés en parallèle au chargement, matières qui ne sont plus recalculées à chaque image, navigation limitée à environ 450 cases par image.
+
+| 32 contre 32, Haute, 1920x1080 | Avant | Après |
+|---|---|---|
+| Dossier `assets` | 86 Mo | 33 Mo |
+| Téléchargé au lancement | 92,7 Mo | 36,5 Mo |
+| Mémoire vidéo estimée | 1 244 Mo | 662 Mo |
+| Mémoire vidéo occupée au total (`nvidia-smi`) | 1 555 Mio | 949 Mio |
+| Mémoire JS (tas + tableaux) | 273 Mo | 211 Mo |
+
+Avant / après alternés, synchro verticale à 144 Hz, RTX 5060 Laptop. Chaque case : i/s, p99 en ms, part d'images > 16,7 ms.
+
+| Scène | 32c32 avant | 32c32 après | 10c10 avant | 10c10 après |
+|---|---|---|---|---|
+| Tranchée | 142 / 9,7 / 0 % | 142 / 9,4 / 0 % | 144 / 8,8 / 0,1 % | 144 / 8,5 / 0 % |
+| Village | 81 / 16,8 / 1,1 % | 114 / 14,1 / 0,8 % | 119 / 10,7 / 0,1 % | 134 / 11,2 / 0,1 % |
+| Combat | 98 / 13,1 / 0,3 % | 123 / 12,5 / 0,2 % | 129 / 11,2 / 0,3 % | 143 / 9,5 / 0 % |
+| Bombardement | 94 / 26,4 / 5,9 % | 107 / 24,4 / 4,6 % | 109 / 20,0 / 1,8 % | 135 / 15,9 / 1,0 % |
+| Lunette | 79 / 17,3 / 1,7 % | 85 / 16,0 / 0,6 % | 87 / 14,4 / 0,2 % | 119 / 12,2 / 0,4 % |
+| Char | 87 / 14,5 / 0,3 % | 107 / 15,9 / 0,7 % | 100 / 12,7 / 0,2 % | 134 / 10,9 / 0,4 % |
+
+32c32 : médiane de 3 mesures de 8 s ; 10c10 : moyenne de 2 mesures de 6 s. La carte chauffait (1 à 1,5 GHz) : les deux versions perdent des images par rapport à une machine froide. La limite de navigation a été ajoutée après la série 32c32.
+
+Puce Intel intégrée, 10c10, 1920x1080 sans résolution dynamique : Basse, village 30 → 37 i/s, combat 34 → 42 ; Moyenne, combat 17 → 24. Avec la résolution dynamique, en Basse : combat 45 → 50 i/s (échelle 0,6 → 0,8), bombardement 41 → 52 (échelle 0,6). Les 60 i/s n'y sont pas atteints.
+
+`RASP_INTEL=1` ne choisit pas la puce Intel sur cette machine (le jeu demande la carte rapide) : il faut lancer Chrome avec `--use-adapter-luid=<haut>,<bas>`, valeur `AdapterLuid` lue dans `HKLM\SOFTWARE\Microsoft\DirectX`.

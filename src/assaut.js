@@ -4,18 +4,21 @@ import { G, TEAM, BASE_X, settings, hyp, rand, clamp } from './core.js';
 const REPLI = 28; // répit de la défense après la perte d'un secteur (s)
 
 export const Assaut = {
-  MAJ: 3, LENT: 0.2, // un secteur défendu ne tombe qu'à trois hommes d'avance, et moins vite qu'en Conquête
+  MAJ: 2, LENT: 0.3, // un secteur défendu ne tombe qu'à deux hommes d'avance, et moins vite qu'en Conquête
   /** Rythme de capture : lent pour l'attaque, normal pour la défense qui reprend pied. */
   vitesse(d) { return (d > 0 ? 0 : 1) === G.as.att ? this.LENT : 1; },
   /** Renforts de l'attaque, calés sur la durée et l'effectif. La défense n'en manque jamais : elle gagne en tenant. */
   reserve: () => (settings.reserve ? Math.round(4.7 * (settings.size / 10) ** 1.05 * (settings.duration || 20) * settings.reserve) : 999),
 
-  /** Nouvelle partie. Renvoie l'état du mode, ou null en Conquête. */
-  start(me) {
-    G.as = null; for (const f of G.flags) f.lock = false; if (settings.mode !== 'assaut') return null;
-    const att = settings.role === 'defense' ? 1 - me : me, k = att ? -1 : 1, L = [...G.flags].sort((a, b) => (a.x - b.x) * k), mid = L.filter(f => Math.abs(f.x) < 20), S = [[L[0]], mid, [L[L.length - 1]]];
-    G.as = { att, k: 0, S, prep: settings.prep, t0: settings.prep, debut: true, bip: 99 }; for (const f of G.flags) { f.owner = 1 - att; f.cap = att ? 1 : -1; f.lock = true; } for (const f of S[0]) f.lock = false; return G.as;
+  /** Nouvelle partie. Les Russes attaquent depuis le bois, les Bleus tiennent trois lignes : tranchée avancée, deuxième ligne, ville. Renvoie l'état du mode, ou null en Conquête. */
+  start() {
+    G.as = null; for (const f of G.flags) { f.lock = false; G.placeFlag(f, f.home); } if (settings.mode !== 'assaut') return null;
+    const [A, , C] = G.flags, front = G.flags.filter(f => Math.abs(f.x) < 20), S = [front, [C], [A]];
+    G.placeFlag(G.flags[1], ['A', 'Première ligne', G.flags[1].x, G.flags[1].z]); G.placeFlag(C, ['B', 'Deuxième ligne', -39.5, -16]); G.placeFlag(A, ['C', "Place de l'église", A.x, A.z]);
+    G.as = { att: 1, k: 0, S, prep: settings.prep, t0: settings.prep, debut: true, bip: 99 }; for (const f of G.flags) { f.owner = 0; f.cap = 1; f.lock = true; } for (const f of S[0]) f.lock = false; return G.as;
   },
+  /** Pendant la mise en place, rien ne peut atteindre l'attaque ; elle ne peut pas tirer non plus sur la défense. */
+  intouchable: team => !!G.as && G.as.debut && G.as.prep > 0 && team === G.as.att,
   /** L'assaut n'est pas lancé : l'attaque reste dans sa base, la défense construit. */
   get attente() { return !!G.as && G.as.prep > 0 && G.as.debut; },
   /** Secteurs en jeu. */
@@ -41,7 +44,7 @@ export const Assaut = {
   /** Garde l'attaque derrière la sortie de sa base. */
   retenir(att) { const k = att ? 1 : -1, X = BASE_X + 2; for (const s of G.soldiers) if (s.alive && s.team === att && !s.vehicle) { if (s.pos.x * k < X) { s.pos.x = X * k; s.vel.x = 0; } s.pos.z = clamp(s.pos.z, -30, 30); } for (const v of G.vehicles) if (v.alive && v.team === att && v.pos.x * k < X + 3) { v.pos.x = (X + 3) * k; v.speed = 0; } },
   /** Préparation d'artillerie au moment de l'assaut. */
-  barrage(A) { const f = A.S[0][0], n = G.size > 16 ? 12 : 8; for (let i = 0; i < n; i++) { const a = rand(6.28), r = rand(9, 30); G.combat.shell(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 0.5 + i * rand(0.5, 0.9)); } },
+  barrage(A) { const n = G.size > 16 ? 16 : 8; for (let i = 0; i < n; i++) { const f = A.S[0][i % A.S[0].length]; const a = rand(6.28), r = rand(9, 30); G.combat.shell(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 0.5 + i * rand(0.5, 0.9)); } },
   /** Textes du bandeau. */
   etat(me) { const A = G.as; if (!A) return ''; const n = A.S[Math.min(A.k, 2)].map(f => f.id).join(' '), t = Math.max(0, Math.ceil(A.prep)), c = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; if (A.prep > 0) return A.debut ? (me === A.att ? `Assaut dans ${c}` : `Préparez la défense de ${n} · ${c}`) : `Regroupement ${c} · prochain : ${n}`; return `${me === A.att ? 'Attaquez' : 'Défendez'} ${n} ${A.S[Math.min(A.k, 2)].length > 1 ? ' (2 points sur 3)' : ''} · secteur ${Math.min(A.k + 1, 3)} sur 3`; },
 };

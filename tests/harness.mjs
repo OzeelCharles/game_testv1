@@ -9,6 +9,6 @@ export async function open(port, { w = 1600, h = 900, quality = 'high', vsync = 
   page.on('crash', () => errors.push('onglet planté')); page.on('pageerror', e => errors.push(e.stack || e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.addInitScript(q => { try { localStorage.setItem('rasp.settings', JSON.stringify(q)); } catch { /* ignoré */ } }, { quality, ...(process.env.RASP_SIZE ? { size: +process.env.RASP_SIZE } : {}), ...(process.env.RASP_METEO ? { weather: process.env.RASP_METEO } : {}), ...set }); // RASP_SIZE=32, RASP_METEO=pluie
   const close = async () => { await browser.close(); server.kill(); };
-  try { await page.goto(`http://localhost:${port}/`); await page.waitForFunction(() => window.RASP?.ready, { timeout: 45000 }); } catch (e) { console.error(errors.join('\n')); await close(); throw e; }
+  try { await page.goto(`http://localhost:${port}/`); await page.waitForFunction(() => window.RASP?.ready, null, { timeout: 60000 }); } catch (e) { console.error(errors.join('\n')); await close(); throw e; }
   return { page, errors, close };
 }

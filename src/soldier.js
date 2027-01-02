@@ -2,8 +2,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { A } from './assets.js';
-import { W, gunFar, CLASSES, GADGET } from './weapons.js';
+import { RELIEF } from './textures.js';
+import { W, gunFar, CLASSES, GADGET, SIDES, NADES, chiffres, cle } from './weapons.js';
 import { Crowd, skinShader } from './crowd.js';
+import { Assaut } from './assaut.js';
 import { G, V, TEAM, clamp, lerp, rand, sat, damp, hyp, smooth, wrapPi, pick, PLAY_X, PLAY_Z, settings } from './core.js';
 
 const JN = ['P', 'C', 'N', 'D', 'shL', 'shR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'knL', 'knR', 'anL', 'anR', 'toL', 'toR'];
@@ -57,9 +59,9 @@ function bodyMat(team) {
   m.onBeforeCompile = s => {
     skinShader(s); Object.assign(s.uniforms, { sDiff: { value: A.tex.soldat_diff }, sNor: { value: A.tex.soldat_nor }, band: { value: band } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aB; varying float vB; varying vec3 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=aB; vR=position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB; varying vec3 vR; uniform sampler2D sDiff,sNor; uniform vec3 band;').replace('#include <map_fragment>', `vec3 cm=texture2D(map,vMapUv).rgb; cm=mix(vec3(dot(cm,vec3(.34))),cm,.78)*.95; vec3 at=texture2D(sDiff,vMapUv).rgb*1.5; diffuseColor.rgb*=vB<.5?cm:vB<1.5?vec3(1.):at;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB; varying vec3 vR; uniform sampler2D sDiff,sNor; uniform vec3 band;' + RELIEF).replace('#include <map_fragment>', `vec3 cm=texture2D(map,vMapUv).rgb; cm=mix(vec3(dot(cm,vec3(.34))),cm,.78)*.95; vec3 at=texture2D(sDiff,vMapUv).rgb*1.5; diffuseColor.rgb*=vB<.5?cm:vB<1.5?vec3(1.):at;
       float bd=vB<.5?step(.15,abs(vR.x))*step(1.245,vR.y)*step(vR.y,1.325):vB>2.5?step(1.688,vR.y)*step(vR.y,1.712):0.; diffuseColor.rgb=mix(diffuseColor.rgb,band*(.55+.9*cm.g*2.),bd);
-      float md=smoothstep(.62,.02,vR.y+(cm.g-.12)*1.6)*.8; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.09,.062),md);`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vB<.5?.95:vB>2.5?.62:.84;').replace('#include <normal_fragment_maps>', 'vec3 mapN=(vB<1.5?texture2D(normalMap,vNormalMapUv*(vB<.5?4.:1.)).xyz:texture2D(sNor,vNormalMapUv).xyz)*2.-1.; mapN.xy*=vB<1.5?.35:.9; normal=normalize(tbn*mapN);');
+      float md=smoothstep(.62,.02,vR.y+(cm.g-.12)*1.6)*.8; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.09,.062),md);`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vB<.5?.95:vB>2.5?.62:.84;').replace('#include <normal_fragment_maps>', 'vec3 mapN=rz(vB<1.5?texture2D(normalMap,vNormalMapUv*(vB<.5?4.:1.)):texture2D(sNor,vNormalMapUv)); mapN.xy*=vB<1.5?.35:.9; normal=normalize(tbn*mapN);');
   }; m.customProgramCacheKey = () => 'soldat'; return m;
 }
 
@@ -98,9 +100,13 @@ export class Soldier {
   }
   get J() { return this.body?.J; }
   get w() { return this.slots[this.cur]; }
-  get W() { return W[this.w.id]; }
-  loadout(cls, prim, side) { this.cls = cls; const C = CLASSES[cls], mk = id => ({ id, ammo: W[id].mag, res: W[id].res }); this.slots = [mk(prim || pick(C.prim)), mk(side || pick(['p38', 'glock']))]; if (C.g1 === 'rpg') this.slots.push(mk('rpg')); this.cur = 0; this.g = { [C.g1]: GADGET[C.g1].n, [C.g2]: GADGET[C.g2].n }; if (C.g3) this.g[C.g3] = GADGET[C.g3].n; this.smk = 'smoke' in this.g ? 0 : 1; this.mSh = 12; this.nades = 2; this.supplies = 10; }
+  /** Chiffres de l'arme en main, accessoires compris. */
+  get W() { const w = this.w; return this.chif(w); }
+  chif(w) { return w.mods ? chiffres(w.id, W[w.id], w.mods) : W[w.id]; }
+  /** mods : accessoires par arme ; grenade : type choisi, au hasard pour un bot. */
+  loadout(cls, prim, side, mods, grenade) { this.cls = cls; const C = CLASSES[cls], mk = id => { const m = mods?.[id], w = { id, mods: m && cle(m) !== '...' ? { ...m } : null }; w.ammo = this.chif(w).mag; w.res = W[id].res; return w; }; this.nade = grenade || pick(['frag', 'frag', 'frag', 'impact', 'impact', 'molotov']); this.slots = [mk(prim || pick(C.prim)), mk(side || pick(SIDES))]; if (C.g1 === 'rpg') this.slots.push(mk('rpg')); this.cur = 0; this.g = { [C.g1]: GADGET[C.g1].n, [C.g2]: GADGET[C.g2].n }; if (C.g3) this.g[C.g3] = GADGET[C.g3].n; this.smk = 'smoke' in this.g ? 0 : 1; this.mSh = 12; this.nades = NADES[this.nade].n; this.supplies = 10; }
   spawn(x, z, yaw) {
+    this.safe = false;
     if (this.body) { G.corpses.push(this.body); if (G.corpses.length > 14) G.corpses.shift().dispose(); } this.body = new Body(this.team, this.R.scene);
     this.pos.set(x, G.terrain.height(x, z), z); this.vel.set(0, 0, 0); this.vy = 0; this.yaw = yaw; this.pitch = 0; this.hp = 100; this.alive = true; this.rag = null; this.rez = false; this.rezBy = null; this.wake = null; this.climb = this.digK = 0; this.healing = this.building = false; this.stance = 0; this.sk = this.pk = 0; this.reloadT = 0; this.fireT = 0.4; this.mantle = null; this.vehicle = null; this.lastHit = -99; this.hitters = {}; this.swapT = 0; this.spawnT = G.time; this.setSlot(0); this.pose(0.016);
   }
@@ -109,7 +115,7 @@ export class Soldier {
   /** Tente de tirer ; renvoie true si un coup est parti. */
   tryFire(o, d, spread, own, mzOverride) {
     const s = this.w, w = this.W; if (this.fireT > 0 || this.reloadT > 0 && !w.shell || this.swapT > 0 || this.mantle || !this.alive) return false; if (s.ammo <= 0) { this.reload(); return false; }
-    this.reloadT = 0; this.fireT = 60 / w.rpm; s.ammo--; this.recoil = Math.min(1, this.recoil + 0.5); const mz = mzOverride || this.muzzle(); G.combat.fire(this, s.id, o, d, spread, mz, own); this.shotT = G.time; if (this.bot || own) G.noise?.(this); return true;
+    this.reloadT = 0; this.fireT = 60 / w.rpm; s.ammo--; this.recoil = Math.min(1, this.recoil + 0.5); const mz = mzOverride || this.muzzle(); G.combat.fire(this, s.id, o, d, spread, mz, own); if (!w.sil) { this.shotT = G.time; if (this.bot || own) G.noise?.(this); } return true;
   }
   muzzle() { const g = this.body?.gun; if (!g) return this.eye.clone(); const m = g.userData.muzzle; return V(0, m[1], -m[0]).applyQuaternion(g.quaternion).add(g.position); }
   reload() { const s = this.w, w = this.W; if (this.reloadT > 0 || s.ammo >= w.mag || s.res <= 0 || this.swapT > 0) return false; this.reloadT = w.reload; this.reloadMax = w.reload; this.rlV = s.ammo === 0; G.audio.at('clack', this.pos, 0.35, { range: 20 }); return true; }
@@ -137,12 +143,13 @@ export class Soldier {
   /** Saut, ou escalade si un rebord franchissable est devant (paroi de tranchée, sacs, muret). */
   jump(dx, dz) {
     if (this.mantle || !this.ground || !this.alive) return false; if (this.stance === 2) { this.stance = 0; return false; } const p = this.pos;
-    if (dx || dz) for (const r of [0.75, 1.05, 1.4, 1.75]) { const x = p.x + dx * r, z = p.z + dz * r, g = G.world.ground(x, z, p.y + 1.95, 0.12), dy = g - p.y; if (dy > 0.55 && dy < 2.45) { let free = true; G.world.near(x, z, 0.2, b => { if (!b.solid || b.y + b.hy < g + 0.1 || b.y - b.hy > g + 1.1) return; const ex = x - b.x, ez = z - b.z; if (Math.abs(ex * b.c - ez * b.s) < b.hx + 0.15 && Math.abs(ex * b.s + ez * b.c) < b.hz + 0.15) free = false; }); const n = G.terrain.height(x + dx * 0.25, z + dz * 0.25) - g; if (!free || n > 0.5) continue; this.mantle = { t: 0, a: p.clone(), b: V(x, g, z), dur: 0.36 + dy * 0.24 }; this.stance = 0; G.audio.at('wood', p, 0.18, { range: 15 }); return true; } }
+    if (dx || dz) for (const r of [0.5, 0.75, 1.05, 1.4, 1.75]) { // 0.5 : bourrelet de terre trop mince pour les pas plus longs
+      const x = p.x + dx * r, z = p.z + dz * r, g = G.world.ground(x, z, p.y + 1.95, 0.12), dy = g - p.y; if (dy > 0.55 && dy < 2.45) { let free = true; G.world.near(x, z, 0.2, b => { if (!b.solid || b.y + b.hy < g + 0.1 || b.y - b.hy > g + 1.1) return; const ex = x - b.x, ez = z - b.z; if (Math.abs(ex * b.c - ez * b.s) < b.hx + 0.15 && Math.abs(ex * b.s + ez * b.c) < b.hz + 0.15) free = false; }); const n = G.terrain.height(x + dx * 0.25, z + dz * 0.25) - g; if (!free || n > 0.5) continue; this.mantle = { t: 0, a: p.clone(), b: V(x, g, z), dur: 0.36 + dy * 0.24 }; this.stance = 0; G.audio.at('wood', p, 0.18, { range: 15 }); return true; } }
     this.vy = 5; this.ground = false; return true;
   }
 
   damage(dmg, by, w, dir, head, from) {
-    if (!this.alive || (G.time - this.spawnT < 1.2 && by)) return; if (this.safe && ((by && by !== this && by.team !== this.team) || w === 'artillerie')) return G.shielded?.(by); if (by && by.team !== this.team) by.hurtT = G.time; if (this === G.player?.s) dmg *= [0.55, 0.8, 1.1][G.diff ?? 1]; this.hp -= dmg; this.lastHit = G.time; if (by) this.hitters[by.id] = (this.hitters[by.id] || 0) + dmg;
+    if (!this.alive || (G.time - this.spawnT < 1.2 && by)) return; if (this.safe && ((by && by !== this && by.team !== this.team) || w === 'artillerie')) return G.shielded?.(by); if (by && by.team !== this.team && Assaut.intouchable(by.team)) return; if (by && by.team !== this.team) by.hurtT = G.time; if (this === G.player?.s) dmg *= [0.55, 0.8, 1.1][G.diff ?? 1]; this.hp -= dmg; this.lastHit = G.time; if (by) this.hitters[by.id] = (this.hitters[by.id] || 0) + dmg;
     if (by && by === G.player?.s && by !== this) G.hud.hit(this.hp <= 0, head); if (this === G.player?.s) G.player.onHurt(dmg, by, from); if (this.bot && by) this.bot.onHurt(by); if (this.hp <= 0) this.die(by, w, dir, head); else if (Math.random() < 0.25) G.audio.at('shout' + ((Math.random() * 3) | 0), this.pos, 0.5, { range: 45 });
   }
   die(by, w, dir, head) {

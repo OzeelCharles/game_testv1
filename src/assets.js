@@ -3,30 +3,18 @@ import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rng, fbm, sat } from './core.js';
+import { texture, tableau, greffe } from './textures.js';
 
 export const A = { tex: {}, models: {}, layers: null, sky: null, sunDir: new THREE.Vector3() };
 
 const GROUND = ['brown_mud_03', 'brown_mud_leaves_01', 'burned_ground_01', 'excavated_soil_wall', 'rubble'];
 const SURF = ['old_planks_02', 'damaged_plaster', 'broken_brick_wall', 'cracked_concrete_wall', 'green_metal_rust', 'rusty_metal_02', 'roof_slates_02', 'bark_brown_02', 'hessian_230', 'rough_plaster_broken', 'stacked_brick_wall', 'clay_roof_tiles_02', 'corrugated_iron_02', 'concrete_block_wall', 'brown_mud_03'];
-const MODELS = ['bolt_action_rifle_7_62', 'service_pistol', 'ammo_box', 'old_military_crate', 'metal_jerrycan_green', 'old_tyre', 'concrete_road_barrier_02', 'Barrel_01', 'akm', 'm4', 'g3', 'svd', 'shotgun', 'rpg', 'covered_car', 'rock_09', 'cement_bag', 'dry_branches_medium_01', 'tree_stump_01', 'wooden_military_crate', 'rusted_spade_01'];
-const GLB = ['t72', 'painted_wooden_table', 'painted_wooden_chair_01', 'painted_wooden_cabinet', 'barrel_stove', 'old_bed_frame', 'painted_wooden_shelves'];
+/** Ces maçonneries n'apparaissent qu'en cassure : leur carte de matière n'est jamais lue. */
+const SANS_ARM = ['broken_brick_wall', 'concrete_block_wall'];
+const MODELS = ['bolt_action_rifle_7_62', 'service_pistol', 'ammo_box', 'old_military_crate', 'metal_jerrycan_green', 'old_tyre', 'concrete_road_barrier_02', 'Barrel_01', 'akm', 'm4', 'g3', 'svd', 'shotgun', 'rpg', 'l85', 'm1911', 'vss', 'benelli', 'covered_car', 'rock_09', 'cement_bag', 'dry_branches_medium_01', 'tree_stump_01', 'wooden_military_crate', 'rusted_spade_01'];
+const GLB = ['t72', 'painted_wooden_table', 'painted_wooden_chair_01', 'painted_wooden_cabinet', 'barrel_stove', 'old_bed_frame', 'painted_wooden_shelves', 'mk2'];
 
-const img = url => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('Image introuvable : ' + url)); i.src = url; });
-
-/** Regroupe les couches de sol en une texture tableau (limite de 16 samplers WebGL). */
-async function layerArray(suffix, srgb, size, tick) {
-  const n = GROUND.length, data = new Uint8Array(size * size * 4 * n);
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d', { willReadFrequently: true });
-  const imgs = await Promise.all(GROUND.map(m => img(`assets/tex/${m}_${suffix}.jpg`).then(i => (tick(), i))));
-  imgs.forEach((im, i) => { g.drawImage(im, 0, 0, size, size); data.set(g.getImageData(0, 0, size, size).data, i * size * size * 4); });
-  const t = new THREE.DataArrayTexture(data, size, size, n);
-  t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8;
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.needsUpdate = true; return t;
-}
-
+const TYPE = { diff: 'couleur', nor: 'relief', arm: 'matiere' };
 function canvasTex(w, h, draw, { srgb = true, repeat = true } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d', { willReadFrequently: true }), w, h);
   const t = new THREE.CanvasTexture(c); t.anisotropy = 8;
@@ -41,7 +29,6 @@ const tileN = (x, y, s, w, o = 4) => { const u = x / w, v = y / w; const a = fbm
 function makeProcedural() {
   const T = A.tex;
   const weave = (x, y) => { const a = Math.sin(x * Math.PI / 2) * 0.5 + 0.5, b = Math.sin(y * Math.PI / 2) * 0.5 + 0.5; return ((x >> 1) + (y >> 1)) & 1 ? a : b; };
-  T.burlap = canvasTex(256, 256, (g, w, h) => pixels(g, w, h, (x, y) => { const n = tileN(x, y, 5, w), k = 0.62 + 0.24 * weave(x, y) + n * 0.45; return [150 * k, 128 * k, 92 * k]; }));
   T.burlapN = canvasTex(256, 256, (g, w, h) => pixels(g, w, h, (x, y) => { const H = (a, b) => weave(a & 255, b & 255) * 0.8 + tileN(a & 255, b & 255, 8, w, 2) * 2; return [128 + 60 * (H(x - 1, y) - H(x + 1, y)), 128 + 60 * (H(x, y + 1) - H(x, y - 1)), 235]; }), { srgb: false });
   // Géotextile sous treillis soudé (bastions)
   T.hesco = canvasTex(256, 256, (g, w, h) => { pixels(g, w, h, (x, y) => { const n = tileN(x, y, 4, w), d = Math.min(x & 31, y & 31, 31 - (x & 31), 31 - (y & 31)), k = (0.7 + n * 0.6 + 0.12 * weave(x, y)) * (0.72 + 0.28 * sat(d / 9)); return [138 * k, 124 * k, 96 * k]; }); g.lineWidth = 2.2; for (let i = 0; i <= 8; i++) for (const [c, o] of [['rgba(20,17,13,.55)', 2], ['rgb(150,146,136)', 0]]) { g.strokeStyle = c; g.beginPath(); g.moveTo(i * 32 + o, 0); g.lineTo(i * 32 + o, h); g.moveTo(0, i * 32 + o); g.lineTo(w, i * 32 + o); g.stroke(); } });
@@ -105,15 +92,15 @@ function findSun(t) {
 }
 
 export async function loadAssets(onProgress) {
-  const total = GROUND.length * 3 + SURF.length * 3 + MODELS.length + GLB.length + 4; let done = 0;
+  const total = GROUND.length * 3 + SURF.length * 3 - SANS_ARM.length + MODELS.length + GLB.length + 4; let done = 0;
   const tick = () => onProgress(++done / total);
-  const tl = new THREE.TextureLoader(), gl = new GLTFLoader();
+  const gl = new GLTFLoader().register(greffe), sol = (s, type) => tableau(GROUND.map(m => `assets/tex/${m}_${s}.avif`), { type, flip: false }, tick).then(t => { t.anisotropy = 8; return t; }); // couches du sol réunies : WebGL n'offre que 16 textures par matière
   const jobs = [];
-  jobs.push(layerArray('diff', true, 1024, tick).then(t => (A.gDiff = t)), layerArray('nor', false, 1024, tick).then(t => (A.gNor = t)), layerArray('arm', false, 1024, tick).then(t => (A.gArm = t)));
-  for (const n of SURF) for (const s of ['diff', 'nor', 'arm']) jobs.push(tl.loadAsync(`assets/tex/${n}_${s}.jpg`).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (s === 'diff') t.colorSpace = THREE.SRGBColorSpace; A.tex[`${n}_${s}`] = t; tick(); }));
-  for (const n of MODELS) jobs.push(gl.loadAsync(`assets/models/${n}/${n}.gltf`).then(m => { A.models[n] = m.scene; tick(); }));
+  jobs.push(sol('diff', 'couleur').then(t => (A.gDiff = t)), sol('nor', 'relief').then(t => (A.gNor = t)), sol('arm', 'matiere').then(t => (A.gArm = t)));
+  for (const n of SURF) for (const s of SANS_ARM.includes(n) ? ['diff', 'nor'] : ['diff', 'nor', 'arm']) jobs.push(texture(`assets/tex/${n}_${s}.avif`, { type: TYPE[s], flip: true }).then(t => { t.anisotropy = 8; A.tex[`${n}_${s}`] = t; tick(); }));
+  for (const n of MODELS) jobs.push(gl.loadAsync(`assets/models/${n}/${n}.gltf`).then(m => { A.models[n] = m.scene; m.scene.traverse(o => { if (o.material?.transparent) o.material.forceSinglePass = true; }); tick(); })); // verre de lunette : une seule passe, sinon Three recalcule son programme deux fois par image
   for (const n of GLB) jobs.push(gl.loadAsync(`assets/models/${n}/${n}.glb`).then(m => { A.models[n] = m.scene; tick(); }));
-  for (const s of ['diff', 'nor']) jobs.push(tl.loadAsync(`assets/models/soldat/soldat_${s}.jpg`).then(t => { t.anisotropy = 8; if (s === 'diff') t.colorSpace = THREE.SRGBColorSpace; A.tex['soldat_' + s] = t; tick(); }));
+  for (const s of ['diff', 'nor']) jobs.push(texture(`assets/models/soldat/soldat_${s}.avif`, { type: TYPE[s], flip: true }).then(t => { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8; A.tex['soldat_' + s] = t; tick(); }));
   jobs.push(fetch('assets/models/soldat/soldat.bin').then(r => { if (!r.ok) throw new Error('Modèle introuvable : soldat'); return r.arrayBuffer(); }).then(b => { A.soldat = readBody(b); tick(); }));
   jobs.push(new HDRLoader().loadAsync('assets/sky.hdr').then(t => { t.mapping = THREE.EquirectangularReflectionMapping; A.sky = t; A.sunDir.copy(findSun(t)); tick(); }));
   await Promise.all(jobs);

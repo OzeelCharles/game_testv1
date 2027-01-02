@@ -21,7 +21,7 @@ const FSV = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy
 
 export class Renderer {
   constructor(canvas) {
-    const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+    const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false }); // la scène a ses propres cibles : le canevas ne reçoit que l'image finale
     r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.autoClear = false; r.info.autoReset = false;
     // Carte graphique réellement utilisée : sur un portable, Chrome choisit souvent la puce intégrée
     const gl = r.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); this.weak = /Intel(?!.*Arc.*[AB]\d{3})|SwiftShader|Basic Render|Radeon(\(TM\))? (Graphics|Vega)/i.test(this.gpu);
@@ -51,9 +51,10 @@ export class Renderer {
         float s=max(dot(normalize(dir*vec3(1,.6,1)),${glv(sun)}),0.); return mix(c,mix(fogColor,${glv(V(this.fogSun.r, this.fogSun.g, this.fogSun.b))},pow(s,7.)*${FOG.sun}*min(1.,${FOG.d}/fogDensity)),f); }\n#endif`;
     C.fog_fragment = '#ifdef USE_FOG\ngl_FragColor.rgb=applyFog(gl_FragColor.rgb,(vec4(vFogV,0.)*viewMatrix).xyz);\n#endif';
     scene.fog = new THREE.FogExp2(0xffffff, FOG.d); scene.fog.color.copy(this.fogCol);
-    const pm = new THREE.PMREMGenerator(r); const env = pm.fromEquirectangular(A.sky).texture;
+    const pm = new THREE.PMREMGenerator(r); const env = pm.fromEquirectangular(A.sky).texture; pm.dispose();
     scene.environment = this.vmScene.environment = env; scene.environmentIntensity = 1.0; this.vmScene.environmentIntensity = 0.85;
-    scene.background = A.sky; scene.backgroundIntensity = 0.44;
+    // Ciel en cube, sans tampon de profondeur ; l'image d'origine ne sert plus ensuite
+    scene.background = new THREE.WebGLCubeRenderTarget(A.sky.image.height, { depthBuffer: false }).fromEquirectangularTexture(r, A.sky).texture; scene.backgroundIntensity = 0.44; A.sky.dispose(); A.sky = null;
     const L = this.sun = new THREE.DirectionalLight(0xffc793, 4.1); L.castShadow = true; scene.add(L, L.target);
     L.shadow.bias = -0.0004; L.shadow.normalBias = 0.045; L.shadow.radius = 2.2;
     this.vmSun = new THREE.DirectionalLight(0xffc793, 2.6); this.vmScene.add(this.vmSun, this.vmSun.target);
@@ -85,6 +86,7 @@ export class Renderer {
     this.mDown = this.mat(`uniform sampler2D t; uniform vec2 e; uniform float first; void main(){ vec3 s=texture2D(t,vUv).rgb*.25; s+=(texture2D(t,vUv+e*vec2(1,1)).rgb+texture2D(t,vUv+e*vec2(-1,1)).rgb+texture2D(t,vUv+e*vec2(1,-1)).rgb+texture2D(t,vUv+e*vec2(-1,-1)).rgb)*.1875;
       if(first>.5){ s=min(s,vec3(14.)); float l=max(s.r,max(s.g,s.b)); s*=smoothstep(1.1,3.4,l); } gl_FragColor=vec4(s,1); }`, { t: u(null), e: u(new THREE.Vector2()), first: u(0) });
     this.mUp = this.mat('uniform sampler2D t; uniform vec2 e; void main(){ vec3 s=texture2D(t,vUv).rgb*.25; s+=(texture2D(t,vUv+vec2(e.x,0)).rgb+texture2D(t,vUv-vec2(e.x,0)).rgb+texture2D(t,vUv+vec2(0,e.y)).rgb+texture2D(t,vUv-vec2(0,e.y)).rgb)*.125; s+=(texture2D(t,vUv+e).rgb+texture2D(t,vUv-e).rgb+texture2D(t,vUv+e*vec2(1,-1)).rgb+texture2D(t,vUv+e*vec2(-1,1)).rgb)*.0625; gl_FragColor=vec4(s*.8,1); }', { t: u(null), e: u(new THREE.Vector2()) }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
+    this.mPose = this.mat('uniform sampler2D t; void main(){ gl_FragColor=texture2D(t,vUv); }', { t: u(null) }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true });
     this.mFinal = this.mat(`uniform sampler2D tC,tB,tR; uniform float time,hurt,supp,flash,desat,scope,drone,boue,sang,rays,aspect,expo; uniform vec2 res;
       float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       // Éclaboussures : paquets irréguliers et fines gouttes, tirés d'un bruit seuillé
@@ -111,7 +113,9 @@ export class Renderer {
   }
 
   applyQuality() {
-    const q = Q(), s = this.sun.shadow; if (s.map) { s.map.dispose(); s.map = null; }
+    const q = Q(), s = this.sun.shadow; if (s.map) { s.map.depthTexture.dispose(); s.map.dispose(); }
+    // Seule la profondeur sert : la couleur, que WebGL impose, tient sur un octet au lieu de quatre
+    const d = new THREE.DepthTexture(q.shadow, q.shadow, THREE.UnsignedIntType); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; s.map = new THREE.WebGLRenderTarget(q.shadow, q.shadow, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: d }); this.neuve = true;
     s.mapSize.set(q.shadow, q.shadow); const c = s.camera; c.left = c.bottom = -q.range; c.right = c.top = q.range; c.near = 1; c.far = 260; c.updateProjectionMatrix();
     this.scale = 1; this.resize();
   }
@@ -121,16 +125,23 @@ export class Renderer {
     const w = innerWidth || 1280, h = innerHeight || 720, q = Q(), pr = Math.min(devicePixelRatio || 1, q.cap) * this.scale;
     const cr = Math.min(devicePixelRatio || 1, 2), key = `${w}x${h}@${cr}`; if (key !== this.key) { this.key = key; this.r.setPixelRatio(cr); this.r.setSize(w, h, false); }
     const W = Math.max(320, (w * pr) | 0), Hh = Math.max(180, (h * pr) | 0); this.W = W; this.H = Hh;
-    for (const t of [this.rt, this.rt2, this.fxH, this.ao1, this.ao2, this.rays, ...(this.mips || [])]) { t?.depthTexture?.dispose(); t?.dispose(); }
+    for (const t of [this.rt, this.rt2, this.rtA, this.fxH, this.ao1, this.ao2, this.rays, ...(this.mips || [])]) { t?.depthTexture?.dispose(); t?.dispose(); }
     const mk = (a, b, o = {}) => new THREE.WebGLRenderTarget(Math.max(1, a | 0), Math.max(1, b | 0), { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     const dt = new THREE.DepthTexture(W, Hh, THREE.UnsignedIntType);
-    this.rt = mk(W, Hh, { samples: q.samples, depthBuffer: true, depthTexture: dt }); this.rt2 = mk(W, Hh, { samples: q.samples ? 4 : 0, depthBuffer: true });
+    this.rt = mk(W, Hh, { samples: q.samples, depthBuffer: true, depthTexture: dt }); this.rt2 = mk(W, Hh); this.rtA = mk(W, Hh, { samples: q.samples ? 4 : 0, depthBuffer: true }); // arme en main : seule à avoir besoin d'anticrénelage après la composition
     this.ao1 = mk(W / 2, Hh / 2, { type: THREE.UnsignedByteType }); this.ao2 = mk(W / 2, Hh / 2, { type: THREE.UnsignedByteType }); this.rays = mk(W / 4, Hh / 4);
     this.fxH = q.half ? mk(W / 2, Hh / 2, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null;
     this.mips = []; for (let i = 1; i <= 6; i++) this.mips.push(mk(W >> i, Hh >> i));
     this.camera.aspect = this.vmCam.aspect = w / h; this.camera.updateProjectionMatrix(); this.vmCam.updateProjectionMatrix();
   }
 
+  /** Dessine un objet de profil (avant à droite, -Z) dans un canevas 2D, éclairé comme l'arme en main. */
+  photo(o, cv) {
+    const r = this.r, w = cv.width, h = cv.height, s = new THREE.Scene(), b = new THREE.Box3(); s.environment = this.scene.environment; s.environmentIntensity = 0.8; const l = new THREE.DirectionalLight(0xffead2, 2.1), l2 = new THREE.DirectionalLight(0xa8c0e0, 0.9); l.position.set(3, 4, -1.5); l2.position.set(2, -1, 3); s.add(o, l, l2); o.traverse(q => { if (q.name === 'ret') q.visible = false; }); o.updateMatrixWorld(true); o.traverse(q => { if (q.isMesh && q.visible) b.expandByObject(q); });
+    const c = b.getCenter(V()), z = b.getSize(V()), k = Math.max(z.z / w, z.y / h) * 1.1 / 2, cam = new THREE.OrthographicCamera(-w * k, w * k, h * k, -h * k, 0.01, 20); cam.position.set(c.x + 5, c.y + 0.5, c.z); cam.lookAt(c); const t = (this.rtP ||= new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType })), px = new Uint16Array(w * h * 4), was = r.getRenderTarget(), col = r.getClearColor(new THREE.Color()), al = r.getClearAlpha();
+    r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.render(s, cam); r.readRenderTargetPixels(t, 0, 0, w, h, px); r.setRenderTarget(was); r.setClearColor(col, al); const g = cv.getContext('2d'), im = g.createImageData(w, h), f = THREE.DataUtils.fromHalfFloat;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((h - 1 - y) * w + x) * 4, j = (y * w + x) * 4, a = f(px[i + 3]); if (a <= 0) continue; for (let n = 0; n < 3; n++) { const v = f(px[i + n]) / a; im.data[j + n] = 255 * Math.pow(v * (v * 0.6 + 0.9) / (v * (v * 0.6 + 1.1) + 0.3), 1 / 2.2); } im.data[j + 3] = 255 * Math.min(1, a); } g.putImageData(im, 0, 0);
+  }
   pass(m, target) { this.quad.material = m; this.r.setRenderTarget(target); this.r.render(this.qs, this.quadCam); }
 
   /** Suit la caméra avec la carte d'ombres, calée sur la grille de texels pour éviter le scintillement. */
@@ -156,10 +167,11 @@ export class Renderer {
    */
   ombrer(q) {
     const t = performance.now(), dt = Math.min(100, t - (this.tR || 0)), pic = dt > (this.dtM ||= 10) * 1.4; this.tR = t; this.dtM += (dt - this.dtM) * 0.05; this.sn = (this.sn | 0) + 1; const age = t - (this.tS || 0) + 1;
-    if (!Batch.all && this.sun.shadow.map && (q.sh > 1 ? this.sn % q.sh : age < 12.5 || (this.suite && age < 24) || (pic && age < 25))) { this.suite = false; return false; } this.tS = t; return (this.suite = true);
+    if (!Batch.all && !this.neuve && (q.sh > 1 ? this.sn % q.sh : age < 12.5 || (this.suite && age < 24) || (pic && age < 25))) { this.suite = false; return false; } this.tS = t; this.neuve = false; return (this.suite = true);
   }
   render(showVM) {
-    const { r, camera: c } = this, q = Q(); r.info.reset(); this.updateSun(); c.updateMatrixWorld(); this.clock(true); const lk = Math.max(1, Math.round(78 / c.fov)) * q.lod; const vue = this.champ(); Crowd.update(c, this.sunBox); for (const g of G.world?.grass || []) g.im.visible = Batch.all || Math.hypot(Math.max(0, Math.abs((g.cx + 0.5) * 32 - c.position.x) - 16), Math.max(0, Math.abs((g.cz + 0.5) * 32 - c.position.z) - 16)) < 95 * lk; for (const b of Batch.lods) { b.sort(c.position, lk, this.sunBox, vue); if (b.sh) b.sh.visible = Batch.all || b.sh.count > 0; b.m.visible = Batch.all || b.m.count > 0; b.far.visible = Batch.all || b.far.count > 0; } r.shadowMap.autoUpdate = this.ombrer(q);
+    const { r, camera: c } = this, q = Q(); r.info.reset(); this.updateSun(); c.updateMatrixWorld(); this.clock(true); const lk = Math.max(1, Math.round(78 / c.fov)) * q.lod; const vue = this.champ(); Crowd.update(c, this.sunBox); for (const g of G.world?.grass || []) g.im.visible = Batch.all || Math.hypot(Math.max(0, Math.abs((g.cx + 0.5) * 32 - c.position.x) - 16), Math.max(0, Math.abs((g.cz + 0.5) * 32 - c.position.z) - 16)) < 95 * lk; for (const b of Batch.lods) { b.sort(c.position, lk, this.sunBox, vue); if (b.sh) b.sh.visible = Batch.all || b.sh.count > 0; b.m.visible = Batch.all || b.m.count > 0 || b.m.userData.sc > 0; if (b.far) b.far.visible = Batch.all || b.far.count > 0; } for (let i = 0, L = Batch.rangs; i < L.length; i++) { const b = L[this.tour = ((this.tour | 0) + 1) % L.length]; if (b.range(c.position) && !Batch.all) break; } // un lot par image au plus
+    r.shadowMap.autoUpdate = this.ombrer(q);
     r.setRenderTarget(this.rt); r.clear(); r.render(this.scene, c);
     const D = this.rt.depthTexture;
     if (q.ao) {
@@ -168,11 +180,11 @@ export class Renderer {
       u.tA.value = this.ao2.texture; u.dir.value.set(0, 1 / this.ao1.height); this.pass(this.mBlur, this.ao1);
     }
     const uc = this.mComp.uniforms, F2 = this.fxH; if (F2) { this.onFx?.(D, F2.width, F2.height, 1); r.setRenderTarget(F2); r.setClearColor(0, 0); r.clear(); r.render(this.fxScene, c); r.setClearColor(0, 1); uc.tF.value = F2.texture; uc.tD.value = D; uc.nf.value.set(c.near, c.far); uc.hr.value.set(F2.width, F2.height); } else uc.hr.value.set(0, 0);
-    r.setRenderTarget(this.rt2); r.clear(); uc.tC.value = this.rt.texture; uc.tA.value = this.ao1.texture; uc.ao.value = q.ao ? 1 : 0; this.pass(this.mComp, this.rt2);
+    uc.tC.value = this.rt.texture; uc.tA.value = this.ao1.texture; uc.ao.value = q.ao ? 1 : 0; this.pass(this.mComp, this.rt2);
     this.onFx?.(D, this.W, this.H, F2 ? 2 : 0); r.render(this.fxScene, c);
     if (showVM) {
       this.vmSun.position.copy(this.sunDir).transformDirection(c.matrixWorldInverse).multiplyScalar(3); this.vmScene.environmentRotation.setFromRotationMatrix(c.matrixWorldInverse);
-      r.clearDepth(); r.render(this.vmScene, this.vmCam);
+      r.setRenderTarget(this.rtA); r.setClearColor(0, 0); r.clear(); r.render(this.vmScene, this.vmCam); r.setClearColor(0, 1); this.mPose.uniforms.t.value = this.rtA.texture; this.pass(this.mPose, this.rt2);
     }
     const F = this.mFinal.uniforms; let ray = 0;
     if (q.rays) {

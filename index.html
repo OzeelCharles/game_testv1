@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>RASPOUTITSA — Guerre de tranchées</title>
-<meta name="claude:search" content="Raspoutitsa est un jeu de tir FPS militaire en 3D jouable dans le navigateur, façon Battlefield : guerre de tranchées de 10 contre 10 à 32 contre 32 avec des bots, terrain déformable, bâtiments destructibles, sacs de sable à construire, chars, drones FPV et douze armes. Ambiance sombre, boueuse et cinématographique.">
+<meta name="claude:search" content="Raspoutitsa est un jeu de tir FPS militaire en 3D jouable dans le navigateur, façon Battlefield : guerre de tranchées de 10 contre 10 à 32 contre 32 avec des bots, terrain déformable, bâtiments destructibles, sacs de sable à construire, chars, drones FPV et vingt armes modulables. Ambiance sombre, boueuse et cinématographique.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a1208'/%3E%3Cpath d='M8 2v12M2 8h12' stroke='%23e8a33d' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
@@ -45,9 +45,9 @@
   <footer id="foot"></footer>
 </main>
 <div id="deploy" class="screen" hidden>
-  <div class="col"><h2>Camp</h2><div id="camp"></div><h2>Classe</h2><div id="cls"></div><h2>Arme principale</h2><div id="prim"></div><h2>Arme de poing</h2><div id="side"></div></div>
+  <div class="col"><h2>Camp</h2><div id="camp"></div><h2>Classe</h2><div id="cls"></div><h2>Arme principale</h2><div id="prim"></div><h2>Arme de poing</h2><div id="side"></div><h2>Grenade</h2><div id="nade"></div></div>
   <div class="col mapc"><h2>Point de déploiement</h2><div id="dmap"><canvas width="720" height="556"></canvas></div><button id="go" class="big">Déployer</button></div>
-  <div class="col"><h2>Équipement</h2><div id="fiche"></div></div>
+  <div class="col"><h2 id="aname">Équipement</h2><canvas id="avue" width="640" height="250" role="img" aria-label="Arme équipée de ses accessoires"></canvas><div id="mods"></div><div id="fiche"></div></div>
 </div>
 <div id="pause" class="screen" hidden><h2>Pause</h2><button id="resume" class="big">Reprendre</button><button data-tab="bat">Bataille</button><button data-tab="how">Commandes et touches</button><button data-tab="ammoT">Munitions</button><button data-tab="set">Réglages</button><button id="redeploy">Se redéployer</button><button id="quit">Quitter la bataille</button><div id="ptab"></div></div>
 <div id="end" class="screen" hidden><h1></h1><p></p><div id="es"></div><div id="eb"></div><div class="row"><button id="again" class="big">Nouvelle bataille</button><button id="fresh">Retour au menu</button></div><p>La carte est remise à neuf à chaque nouvelle bataille.</p></div>

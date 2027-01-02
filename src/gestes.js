@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { G, V, clamp, damp, lerp, sat, smooth, rand } from './core.js';
 import { keys } from './soldier.js';
+import { engin, NADES } from './weapons.js';
 
 const POCHE = [-0.13, -0.44, 0.1], O3 = [0, 0, 0];
 /** Famille de gestes, levier d'armement (main gauche) et course. */
 const FAM = {
   ak74: { k: 'bascule', ch: [0.012, 0.012, -0.13] }, rpk: { k: 'bascule', ch: [0.012, 0.012, -0.13] }, svd: { k: 'bascule', ch: [0.012, 0.02, -0.12] }, smg: { k: 'droit', ch: [0.012, 0.014, -0.11] }, m4: { k: 'droit', tape: [-0.045, 0.035, -0.07] }, fal: { k: 'droit', ch: [-0.03, 0.05, -0.34], chr: [0, 0, -0.9], claque: true },
-  pkm: { k: 'bande' }, rpg: { k: 'roquette' }, p38: { k: 'pistolet', mag: 'service_pistol_magazine_loaded', slide: 'service_pistol_slide_a' }, glock: { k: 'pistolet', slide: 'M' }, mosin: { k: 'lame', verrou: ['bolt_action_rifle_7_62_bolt_a', 'bolt_action_rifle_7_62_bolt_b'] }, shotgun: { k: 'cartouche' },
+  pkm: { k: 'bande' }, rpg: { k: 'roquette' }, p38: { k: 'pistolet', mag: 'service_pistol_magazine_loaded', slide: 'service_pistol_slide_a' }, glock: { k: 'pistolet', slide: 'M' }, m1911: { k: 'pistolet', slide: 'S' }, mp5: { k: 'droit', ch: [-0.02, 0.05, -0.22], claque: true }, l85: { k: 'droit', ch: [0.012, 0.03, 0.02] }, vss: { k: 'bascule', ch: [0.012, 0.02, -0.1] }, benelli: { k: 'cartouche' }, mosin: { k: 'lame', verrou: ['bolt_action_rifle_7_62_bolt_a', 'bolt_action_rifle_7_62_bolt_b'] }, shotgun: { k: 'cartouche' },
 };
 
 /**
@@ -58,10 +59,9 @@ function props() {
   PR = {
     cartouche: mk([cy(0.0105, 0.0105, 0.05).rotateX(Math.PI / 2), met(0x8f2018, 0.05, 0.6)], [cy(0.0112, 0.0112, 0.014).rotateX(Math.PI / 2).translate(0, 0, 0.03), laiton]),
     lame: mk([mergeGeometries(Array.from({ length: 5 }, (_, i) => mergeGeometries([cy(0.0055, 0.0055, 0.052, 9), cy(0.0025, 0.0042, 0.02, 9).translate(0, 0.036, 0)]).rotateX(-Math.PI / 2).translate(0, i * 0.0125 - 0.025, 0))), laiton], [b(0.014, 0.07, 0.004, 0, 0, 0.027), noir]),
-    couvercle: mk([mergeGeometries([b(0.044, 0.014, 0.2, 0, 0.007, 0.1), b(0.03, 0.01, 0.15, 0, 0.018, 0.09)]), acier]),
+    couvercle: mk([mergeGeometries([b(0.05, 0.014, 0.17, 0, 0.003, 0.088), b(0.034, 0.006, 0.14, 0, 0.0125, 0.088)]), acier]),
     chargeur: mk([b(0.0155, 0.1, 0.032, 0, -0.045, 0.012), noir]),
-    frag: mk([mergeGeometries([new THREE.SphereGeometry(0.031, 14, 10).scale(1, 1.25, 1), cy(0.011, 0.013, 0.035).translate(0, 0.05, 0), b(0.01, 0.075, 0.004, 0.018, 0.03, 0)]), vert], [new THREE.TorusGeometry(0.011, 0.0018, 6, 14).translate(-0.016, 0.058, 0), noir]),
-    smoke: mk([mergeGeometries([cy(0.027, 0.027, 0.11, 16), cy(0.011, 0.013, 0.03).translate(0, 0.07, 0), b(0.01, 0.08, 0.004, 0.022, 0.05, 0)]), met(0x6c7468, 0.3, 0.6)], [new THREE.TorusGeometry(0.011, 0.0018, 6, 14).translate(-0.016, 0.078, 0), noir]),
+    ...Object.fromEntries([...Object.keys(NADES), 'smoke'].map(k => [k, engin(k)])),
     piqure: mk([cy(0.0095, 0.0095, 0.1), met(0xb7b29c, 0.05, 0.55)], [cy(0.0105, 0.0105, 0.028).translate(0, -0.05, 0), met(0xb0401c, 0.05, 0.6)], [cy(0.0012, 0.0012, 0.03, 6).translate(0, -0.078, 0), noir]),
   }; return PR;
 }
@@ -80,7 +80,7 @@ export class Gestes {
   /** Nouvelle arme en main : repère les pièces mobiles. */
   equip(gun, id) {
     const F = (this.F = FAM[id]); this.id = id; this.gun = gun; this.on = false; this.tl = 0; this.rl0 = 0; const P = props(); for (const k of ['couvercle', 'chargeur', 'cartouche', 'lame']) P[k].removeFromParent(); this.mag = this.slide = this.ver = null; if (!F) return;
-    const K = gun.getObjectByName(F.mag || 'K') || null; if (id === 'glock') { K.add(P.chargeur); } this.mag = piece(gun, K); this.slide = piece(gun, F.slide && gun.getObjectByName(F.slide)); this.ver = F.verrou?.map(n => piece(gun, gun.getObjectByName(n))).filter(Boolean); if (this.ver && !this.ver.length) this.ver = null;
+    let K = gun.getObjectByName(F.mag || 'K') || null; if (K && !K.isMesh && !K.children.length && id !== 'glock') K = null; /* magasin tubulaire : rien d'amovible */ if (id === 'glock') { P.chargeur.position.set(0, 0, 0); K.add(P.chargeur); } this.mag = piece(gun, K); this.slide = piece(gun, F.slide && gun.getObjectByName(F.slide)); this.ver = F.verrou?.map(n => piece(gun, gun.getObjectByName(n))).filter(Boolean); if (this.ver && !this.ver.length) this.ver = null;
     if (K) { K.visible = true; const b = new THREE.Box3(), g0 = K.isMesh ? K : K.children[0], g = g0.geometry; g.computeBoundingBox(); b.copy(g.boundingBox); this.piv = F.k === 'bascule' ? V(0, b.max.y, b.min.z) : V(0, 0, 0); } if (id === 'pkm') { this.cv = P.couvercle; gun.add(this.cv); } else this.cv = null;
   }
   /** Retire l'arme des yeux et joue un son au bon moment. */
@@ -106,7 +106,7 @@ export class Gestes {
     // Verrou : levée, recul, avance, baissée ; la main droite l'accompagne
     if (this.ver) { let lv = 0, bk = 0, mn = 0; if (rl > 0) { lv = sat(b * 2.2); bk = sat(b * 1.9 - 0.9); mn = smooth(0.02, 0.09, rl) * (1 - smooth(0.2, 0.28, rl)) + smooth(0.68, 0.74, rl) * (1 - smooth(0.9, 0.98, rl)); } else if (P.pumpT > 0) { const k = sat(1 - P.pumpT / P.pumpM); lv = smooth(0.16, 0.3, k) * (1 - smooth(0.72, 0.84, k)); bk = smooth(0.3, 0.48, k) * (1 - smooth(0.52, 0.72, k)); mn = smooth(0, 0.16, k) * (1 - smooth(0.84, 1, k)); out.r = [0.05 * mn, 0.02, -0.1 * mn]; }
       const C = _b.set(0, 0.05, 0).clone(); for (const v of this.ver) bouge(v, [0, 0, bk * 0.085], [0, 0, lv * 1.05], C); if (mn) { R.position.set(0.03 * mn, (0.062 + lv * 0.03) * mn, (-0.035 + bk * 0.085) * mn); R.rotation.set(0, 0, 0.35 * mn + lv * 0.35); } const la = PRP.lame, v = rl > 0 && c > 0.9 && c < 2.6; if (v && la.parent !== gun) gun.add(la); la.visible = v; if (v) { const q = smooth(0.52, 0.64, rl); if (rl < 0.46) la.position.set(h[0] + 0.045, h[1] - 0.01, h[2]); else la.position.set(0, lerp(0.095, 0.045, q), -0.12); } }
-    if (this.cv) { this.cv.position.set(0, 0.046, -0.19); this.cv.rotation.x = -1.15 * (rl > 0 ? c : 0); }
+    if (this.cv) { this.cv.position.set(0, 0.062, -0.235); this.cv.rotation.x = -1.15 * (rl > 0 ? c : 0); }
     // Main gauche lissée : une interruption ne la fait pas sauter
     const k = actif || this.lp.distanceToSquared(_a.set(...h)) > 1e-5 ? 1 - Math.exp(-dt * (actif ? 34 : 15)) : 1; this.lp.lerp(_a.set(...h), k); this.lr.lerp(_b.set(...hr), k); L.position.copy(this.lp); L.rotation.set(this.lr.x, this.lr.y, this.lr.z); return out;
   }
@@ -116,10 +116,10 @@ export class Gestes {
 
   /** Gestes sans arme : grenade, piqûre, compression. Renvoie true si l'arme doit être cachée. */
   mains(dt) {
-    const P = this.P, s = P.s, A = this.act, { l, r } = this.ah, pr = props(), med = P.medT > 0, toss = P.toss > 0, rez = s.healing; A.visible = med || toss || rez; if (!A.visible) { this.p0 = false; return false; } const first = !this.p0; this.p0 = true; const show = k => { for (const n of ['frag', 'smoke', 'piqure']) { const o = pr[n]; if (n === k) { if (o.parent !== r) r.add(o); o.visible = true; } else if (o.parent === r) o.visible = false; } };
+    const P = this.P, s = P.s, A = this.act, { l, r } = this.ah, pr = props(), med = P.medT > 0, toss = P.toss > 0, rez = s.healing; A.visible = med || toss || rez; if (!A.visible) { this.p0 = false; return false; } const first = !this.p0; this.p0 = true; const show = k => { for (const n of [...Object.keys(NADES), 'smoke', 'piqure']) { const o = pr[n]; if (n === k) { if (o.parent !== r) r.add(o); o.visible = true; } else if (o.parent === r) o.visible = false; } };
     A.position.set(Math.sin(P.bob) * 0.01, -Math.abs(Math.cos(P.bob)) * 0.01, 0); A.rotation.set(0, 0, 0); let T;
     if (toss) { // goupille, armé du bras, lancer
-      const k = clamp(1 - P.toss / P.tossM, 0, 1); T = keys(LANCER, k); show(P.held ? P.held : null); if (P.held) pr[P.held].position.set(0.01, -0.02, -0.045); if (!this.gp && k > 0.24) { this.gp = true; G.audio.ui('click', 0.9, 1.5); } if (k < 0.2) this.gp = false; if (!this.lc && k > 0.52) { this.lc = true; G.audio.ui('step0', 0.5, 1.5); } if (k < 0.3) this.lc = false;
+      const k = clamp(1 - P.toss / P.tossM, 0, 1); T = keys(LANCER, k); show(P.held ? P.held : null); if (P.held) pr[P.held].position.set(0.01, P.held === 'molotov' ? 0.01 : -0.02, -0.045); if (!this.gp && k > 0.24) { this.gp = true; G.audio.ui('click', 0.9, 1.5); } if (k < 0.2) this.gp = false; if (!this.lc && k > 0.52) { this.lc = true; G.audio.ui('step0', 0.5, 1.5); } if (k < 0.3) this.lc = false;
     } else if (rez) { const q = Math.sin(G.time * 9) * 0.5 + 0.5; T = [[-0.045, -0.235 - q * 0.035, -0.5], [-0.5, 0.35, -0.5], [0.05, -0.2 - q * 0.035, -0.5], [-0.9, -0.5, 0.75]]; show(null); }
     else { const k = 1 - P.medT / 1.6; T = keys(PIQURE, k); show('piqure'); pr.piqure.position.set(0.0, -0.05, -0.045); pr.piqure.rotation.set(0, 0, 0.2); if (!this.pq && k > 0.4) { this.pq = true; G.audio.ui('click', 0.9, 0.8); G.audio.ui('souffle', 0.5, 1.15); P.trauma = Math.min(0.4, P.trauma + 0.16); } if (k < 0.3) this.pq = false; }
     const k = first ? 1 : 1 - Math.exp(-dt * 24); _a.set(...T[0]); l.position.lerp(_a, k); _a.set(...T[2]); r.position.lerp(_a, k); _q.setFromEuler(_e.set(...T[1])); l.quaternion.slerp(_q, k); _q.setFromEuler(_e.set(...T[3])); r.quaternion.slerp(_q, k); return true;

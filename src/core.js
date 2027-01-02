@@ -10,9 +10,11 @@ export const G = {
 
 // ---------- Réglages persistants ----------
 // auto : l'utilisateur n'a pas choisi de qualité, le jeu décide selon la carte graphique
-export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true, size: 10, duration: 20, reserve: 1, weather: 'couvert', team: 0, mode: 'conquete', role: 'attaque', prep: 60, keys: {} };
+export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true, size: 10, duration: 20, reserve: 1, weather: 'couvert', team: 0, mode: 'conquete', role: 'attaque', prep: 60, mods: {}, nade: 'frag', keys: {} };
 try { const q = JSON.parse(localStorage.getItem('rasp.settings') || '{}'); Object.assign(settings, 'quality' in q ? { auto: false } : null, q); } catch { /* stockage indisponible */ }
 if (settings.team !== 1) settings.team = 0;
+if (!settings.mods || typeof settings.mods !== 'object') settings.mods = {};
+if (!['frag', 'impact', 'molotov', 'rkg'].includes(settings.nade)) settings.nade = 'frag';
 if (!settings.keys || typeof settings.keys !== 'object') settings.keys = {};
 if (![30, 60, 90, 120].includes(settings.prep)) settings.prep = 60;
 if (![10, 16, 24, 32].includes(settings.size)) settings.size = 10;

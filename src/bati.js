@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { A, surf } from './assets.js';
 import { Terrain } from './terrain.js';
+import { batis, MURETS } from './carte.js';
 import { Batch, coarse, poudre } from './mesh.js';
 import { G, V, BIG, rand, rng, fbm, vnoise, hyp, smooth, sat, lerp } from './core.js';
 
@@ -51,17 +52,17 @@ export const Bati = {
   batiBatches(wuv) {
     const S = this.scene, B = this.bt, cube = new THREE.BoxGeometry(1, 1, 1), cap = BIG ? 2 : 1;
     const tri = s => prism(s > 0 ? [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5]] : [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5]], -0.5, 0.5), GEO = { '': cube, T: broken('T', 3), L: broken('L', 8), R: broken('R', 8), A: tri(1), Z: tri(-1) };
-    for (const s in STYLES) { const [a, b, k] = STYLES[s], m = wuv(surf(a), k, b, true); for (const v in GEO) B[s + v] = new Batch(S, GEO[v], m, cap * ({ '': 2700, A: 90, Z: 90 }[v] || 800), v && v !== 'A' && v !== 'Z' ? { sg: cube } : {}); }
+    for (const s in STYLES) { const [a, b, k] = STYLES[s], m = wuv(surf(a), k, b, true); for (const v in GEO) B[s + v] = new Batch(S, GEO[v], m, cap * ({ '': s === 'beton' ? 4200 : 2700, A: 90, Z: 90 }[v] || 800), v && v !== 'A' && v !== 'Z' ? { sg: cube, trie: true } : {}); }
     const slab = ragged(5), sheet = ragged(9, 0.1), tuile = wuv(surf('clay_roof_tiles_02', { color: 0xc8b4a8 }), 0.55, null, true), ardoise = wuv(surf('roof_slates_02', { color: 0x9a8f88 }), 0.5, null, true), tole = wuv(surf('corrugated_iron_02', { metalness: 0.35, color: 0xb0aca6 }), 0.42, null, true);
     for (const [k, m, g] of [['tuile', tuile, slab], ['ardoise', ardoise, slab], ['tole', tole, sheet]]) { B[k] = new Batch(S, cube, m, 700 * cap); B[k + 'X'] = new Batch(S, g, m, 500 * cap, { sg: cube }); }
     B.toleV = new Batch(S, ragged(14, 0.2).rotateX(Math.PI / 2), tole, 300 * cap, { sg: cube }); B.faite = new Batch(S, new THREE.CylinderGeometry(0.13, 0.13, 2, 8, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), surf('clay_roof_tiles_02', { color: 0xa08c80 }), 160 * cap);
     const wood = surf('old_planks_02', { color: 0xc0b4a4 }), frame = mergeGeometries([bx(0.08, 1.5, 0.14, -0.46, 0, 0), bx(0.08, 1.5, 0.14, 0.46, 0, 0), bx(1, 0.08, 0.14, 0, 0.71, 0), bx(1, 0.08, 0.14, 0, -0.71, 0), bx(0.05, 1.4, 0.06), bx(0.9, 0.04, 0.05, 0, 0.28, 0), bx(1.24, 0.06, 0.3, 0, -0.78, 0.12)]), shut = mergeGeometries([bx(0.5, 1.5, 0.035), ...[-0.5, 0, 0.5].map(y => bx(0.46, 0.09, 0.03, 0, y, 0.03)), bx(0.09, 1.2, 0.03, 0, 0, 0.032, 0, 0, 0.32)]);
-    B.cadre = new Batch(S, frame, wood, 680 * cap, { sg: cube.clone().scale(1, 0.06, 0.1), dist: 40, low: mergeGeometries([bx(0.08, 1.5, 0.14, -0.46), bx(0.08, 1.5, 0.14, 0.46), bx(0.05, 1.4, 0.06), bx(1.24, 0.07, 0.3, 0, -0.78, 0.12)]) }); B.volet = new Batch(S, shut, wood, 620 * cap);
+    B.cadre = new Batch(S, frame, wood, 680 * cap, { sg: cube.clone().scale(1, 0.06, 0.1), dist: 40, low: mergeGeometries([bx(0.08, 1.5, 0.14, -0.46), bx(0.08, 1.5, 0.14, 0.46), bx(0.05, 1.4, 0.06), bx(1.24, 0.07, 0.3, 0, -0.78, 0.12)]) }); B.volet = new Batch(S, shut, wood, 620 * cap, { trie: true });
     // Ferme de charpente : portée et hauteur à l'échelle de l'instance
     const sl = Math.atan(1), L = Math.SQRT2 / 2; B.ferme = new Batch(S, mergeGeometries([bx(L + 0.06, 0.028, 0.13, -0.25, 0.25, 0, 0, 0, sl), bx(L + 0.06, 0.028, 0.13, 0.25, 0.25, 0, 0, 0, -sl), bx(1, 0.035, 0.14, 0, 0, 0), bx(0.018, 0.48, 0.1, 0, 0.24, 0), bx(0.3, 0.022, 0.1, -0.13, 0.13, 0, 0, 0, -0.6), bx(0.3, 0.022, 0.1, 0.13, 0.13, 0, 0, 0, 0.6)]), surf('old_planks_02', { color: 0x75675a }), 160 * cap);
     // Pierre, corniches, zinguerie, balcons et portes
     const cubeM = k => cube.clone().scale(...k), pm = wuv(surf('cracked_concrete_wall', { color: 0xe6dccb }), 0.4, null, true), rouille = surf('rusty_metal_02', { metalness: 0.5, color: 0x8c8078 });
-    B.pierre = new Batch(S, pierreGeo(), pm, 5200 * cap, { low: cube, sg: cube, dist: 26 }); B.corniche = new Batch(S, cornicheGeo(), pm, 1500 * cap, { low: cubeM([1, 1, 0.8]).translate(0, 0, 0.4), sg: cubeM([1, 1, 0.8]).translate(0, 0, 0.4), dist: 30 });
+    B.pierre = new Batch(S, pierreGeo(), pm, 5200 * cap, { low: cube, sg: cube, dist: 26 }); B.corniche = new Batch(S, cornicheGeo(), pm, 2000 * cap, { low: cubeM([1, 1, 0.8]).translate(0, 0, 0.4), sg: cubeM([1, 1, 0.8]).translate(0, 0, 0.4), dist: 30 });
     B.gout = new Batch(S, mergeGeometries([new THREE.CylinderGeometry(0.075, 0.075, 1, 9, 1, true, Math.PI * 0.5, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), new THREE.CylinderGeometry(0.068, 0.068, 1, 9, 1, true, Math.PI * 0.5, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 0.9, 1)]), Object.assign(rouille.clone(), { side: THREE.DoubleSide }), 420 * cap, { shadow: false, low: bx(1, 0.12, 0.13), dist: 30 });
     B.desc = new Batch(S, mergeGeometries([new THREE.CylinderGeometry(0.045, 0.045, 1, 8), new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8).translate(0, 0.35, 0)]), rouille, 420 * cap, { shadow: false, low: new THREE.CylinderGeometry(0.045, 0.045, 1, 4), dist: 26 });
     const barre = (n, f) => mergeGeometries([bx(1.9, 0.045, 0.05, 0, 0.95, 0.95), bx(1.9, 0.03, 0.03, 0, 0.12, 0.95), ...[-1, 1].flatMap(q => [bx(0.045, 0.045, 0.95, q * 0.93, 0.95, 0.475), bx(0.03, 0.03, 0.95, q * 0.93, 0.12, 0.475)]), ...Array.from({ length: n }, (_, i) => bx(f, 0.95, f, -0.93 + i * 1.86 / (n - 1), 0.5, 0.95)), ...[-1, 1].flatMap(q => Array.from({ length: n >> 1 }, (_, i) => bx(f, 0.95, f, q * 0.93, 0.5, 0.1 + i * 0.85 / (n >> 1))))]); B.rampe = new Batch(S, barre(13, 0.02), rouille, 160 * cap, { low: barre(5, 0.035), sg: barre(5, 0.035), dist: 18 });
@@ -73,22 +74,7 @@ export const Bati = {
   // ---------- Plan de la carte ----------
   houses(r) {
     const H = (x, z, w, d, fl, yaw, keep, o) => this.house(r, x, z, w, d, fl, yaw, keep, o);
-    // Village
-    for (const d of [[-15, -13, 8, 7, 2, 0.12, 0.78, { st: 'crepi' }], [-4, -15, 7, 8, 1, -0.06, 0.95, { st: 'brique' }], [9, -14, 9, 7, 2, 0.05, 0.62, { st: 'enduit' }], [21, -13, 7, 7, 1, -0.2, 0.84, { st: 'crepi' }], [-20, 15, 7, 8, 1, -0.1, 0.66, { st: 'enduit' }], [15, 14.5, 8, 7, 2, 0.08, 0.86, { st: 'brique' }], [24, 26, 7, 7, 1, 0.3, 0.6, { st: 'crepi' }], [-13, 30, 8, 7, 2, 0.2, 0.8, { st: 'crepi' }], [-22, -29, 7, 6, 1, 0.5, 0.58, { st: 'brique' }], [12, -31, 7, 7, 1, -0.4, 0.8, { st: 'enduit' }]]) H(...d);
-    H(-1.5, 25.5, 8, 15, 2, 0, 0.9, { church: true, st: 'crepi', col: 0 }); H(-1.5, 15.5, 5, 5, 4, 0, 1.1, { tower: true, st: 'crepi', col: 0 });
-    // Abords : deux à deux, pour que chaque camp trouve le même terrain
-    const two = (x, z, w, d, fl, yaw, keep, o) => { H(x, z, w, d, fl, yaw, keep, o); H(-x, -z, w, d, fl, yaw + Math.PI, keep, o); };
-    two(-15, -53, 13, 9, 3, 0.1, 0.72, { st: 'beton', flat: true }); two(-20, -79, 12, 9, 5, 0.06, 0.92, { st: 'beton', flat: true }); two(-57, 78, 11, 8, 4, -0.05, 0.84, { st: 'beton', flat: true }); two(-26, 27, 10, 8, 4, 0.12, 0.8, { st: 'enduit', flat: true }); two(-7, 74, 8, 7, 2, -0.15, 0.8, { st: 'enduit' }); two(3.5, 48, 7, 6, 1, 0.2, 0.9, { st: 'brique' }); two(-22, 62, 6, 5, 1, 0.4, 0.7, { st: 'crepi' });
-    two(-57, 47, 7, 7, 1, 0.1, 0.9, { st: 'crepi' }); two(-57, -49, 8, 7, 2, -0.12, 0.74, { st: 'enduit' }); two(-92, 46, 9, 15, 1, 0.06, 0.95, { st: 'tole', barn: true }); two(-91, -46, 8, 7, 1, 0.1, 0.96, { st: 'brique' }); two(-57, 18.5, 5, 4, 1, 1.5, 0.95, { st: 'brique', shed: true });
-    // Murets de jardin, percés
-    for (const [x, z, l, a, st] of [[-9.5, -9, 5, 0.1, 'brique'], [15, -8.6, 6, 0.05, 'crepi'], [-15, 9.8, 7, -0.08, 'brique'], [22, 20.5, 6, 0.3, 'crepi'], [-22, -21.5, 6, 0.5, 'brique'], [7.5, 8.4, 5, 0.05, 'enduit']]) this.garden(r, x, z, l, a, st);
-    for (const [x, z, l, a] of [[-15, -44.5, 8, 0.1], [-57, 40, 6, 0.1], [-24, 54, 6, 1.5], [-85, -38, 7, 0.1]]) { this.garden(r, x, z, l, a, 'brique'); this.garden(r, -x, -z, l, a + Math.PI, 'brique'); }
-    if (BIG) { // Deux hameaux au nord et au sud du front élargi
-      two(0, 88, 12, 8, 5, 0.04, 0.88, { st: 'beton', flat: true }); two(-6, 112, 14, 9, 4, 0.05, 0.74, { st: 'beton', flat: true }); two(12, 121, 9, 7, 2, -0.1, 0.82, { st: 'crepi' }); two(-20, 124, 8, 7, 1, 0.2, 0.92, { st: 'enduit' }); two(13, 103, 7, 7, 1, 0.1, 0.8, { st: 'brique' }); two(-23, 104, 8, 7, 2, -0.2, 0.7, { st: 'crepi' }); two(4, 138, 9, 16, 1, 1.5, 0.95, { st: 'tole', barn: true }); two(-18, 143, 7, 6, 1, 0.1, 0.75, { st: 'brique' }); two(20, 139, 8, 7, 2, 0.3, 0.7, { st: 'enduit' });
-      two(-57, 104, 8, 7, 2, 0.1, 0.8, { st: 'crepi' }); two(-57, 132, 7, 7, 1, -0.2, 0.9, { st: 'brique' }); two(-93, 104, 9, 15, 1, 0, 0.96, { st: 'tole', barn: true }); two(-92, 134, 8, 7, 1, 0.2, 0.9, { st: 'enduit' });
-      for (const [x, z, l, a] of [[-6, 103.5, 8, 0.05], [12, 114, 6, -0.1], [-20, 117, 6, 0.2]]) { this.garden(r, x, z, l, a, 'brique'); this.garden(r, -x, -z, l, a + Math.PI, 'brique'); }
-    }
-    this.flags[1].x = 0; this.flags[1].z = 9; // à égale distance des deux bases
+    for (const d of batis()) H(...d); for (const [x, z, l, a, st] of MURETS) this.garden(r, x, z, l, a, st);
   },
   /** Aplanit le sol, sème les gravats. */
   pad(x0, z0, w, d, c, s, base, k0 = 1) { const T = G.terrain, R = hyp(w, d) / 2 + 4; T.each(x0 - R, z0 - R, x0 + R, z0 + R, (x, z, i) => { const dx = x - x0, dz = z - z0, q = Math.max(Math.abs(dx * c - dz * s) - w / 2, Math.abs(dx * s + dz * c) - d / 2); if (q < 3.8) { const k = (1 - smooth(0.7, 3.8, q)) * k0; T.h[i] = lerp(T.h[i], base, k); T.mix[i * 4 + 2] *= 1 - k; T.mix[i * 4 + 3] = Math.max(T.mix[i * 4 + 3], k * (150 + 90 * vnoise(x, z))); T.mix[i * 4 + 1] *= 1 - k * 0.7; } }); },

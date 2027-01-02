@@ -2,7 +2,7 @@
 // --jouer : ouvre aussi le jeu dans Chrome (ou Edge) sur la carte graphique dédiée, avec un profil à part.
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(import.meta.url)), args = process.argv.slice(2), play = args.includes('--jouer'), first = +args.find(a => /^\d+$/.test(a)) || 8080;
-const T = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.gltf': 'model/gltf+json', '.jpg': 'image/jpeg', '.png': 'image/png' };
+const T = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.gltf': 'model/gltf+json', '.jpg': 'image/jpeg', '.png': 'image/png', '.avif': 'image/avif' };
 const server = http.createServer((q, r) => {
   r.setHeader('X-Jeu', 'raspoutitsa');
   let p; try { p = path.normalize(path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname))); } catch { r.writeHead(400).end(); return; }

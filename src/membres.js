@@ -25,7 +25,7 @@ export const Membres = {
   lance(b, c, p, k, v0) {
     const J = { C: V() }, pr = {}, cut = {}; for (let i = 0; i < 13; i++) if (!c.os.includes(i)) cut[i] = null; const dir = V().subVectors(b.J[c.pts[1]], p).setY(0).normalize().multiplyScalar(rand(2, 5) * (0.5 + k)).add(V(v0.x * 0.5 + rand(-1, 1), rand(3, 6.5) * (0.5 + k * 0.5), v0.z * 0.5 + rand(-1, 1)));
     for (const n of c.pts) { J[n] = b.J[n].clone(); pr[n] = J[n].clone().addScaledVector(_a.copy(dir).multiplyScalar(rand(0.75, 1.3)), -1 / 60); } for (const i in cut) cut[i] = J[c.at]; J.C.copy(J[c.pts[1]]);
-    const m = { J, pr, cut, moi: [[J[c.at], J[c.pts[1]], c.r]], team: b.team, right: b.right.clone(), mesh: { visible: true }, gun: null, dead: true, pts: c.pts, len: c.pts.slice(1).map((n, i) => J[n].distanceTo(J[c.pts[i]])), t: 0, acc: 0, sg: 0, sol: false }; this.L.push(m); Crowd.bodies.add(m); if (this.L.length > MAX) Crowd.bodies.delete(this.L.shift());
+    const m = { J, pr, cut, moi: [[J[c.at], J[c.pts[1]], c.r]], team: b.team, right: b.right.clone(), mesh: { visible: true }, gun: null, dead: true, look: b.look, pts: c.pts, len: c.pts.slice(1).map((n, i) => J[n].distanceTo(J[c.pts[i]])), t: 0, acc: 0, sg: 0, sol: false }; this.L.push(m); Crowd.bodies.add(m); if (this.L.length > MAX) Crowd.bodies.delete(this.L.shift());
   },
   clear() { for (const m of this.L) Crowd.bodies.delete(m); this.L.length = 0; },
   update(dt) {

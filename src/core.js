@@ -10,7 +10,7 @@ export const G = {
 
 // ---------- Réglages persistants ----------
 // auto : l'utilisateur n'a pas choisi de qualité, le jeu décide selon la carte graphique
-export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true, size: 10, duration: 20, reserve: 1, weather: 'couvert', team: 0, mode: 'conquete', role: 'attaque', prep: 60, mods: {}, nade: 'frag', keys: {} };
+export const settings = { auto: true, quality: 'high', sens: 1, fov: 78, volume: 0.8, difficulty: 1, blood: true, size: 10, duration: 20, reserve: 1, weather: 'couvert', team: 0, mode: 'conquete', role: 'attaque', prep: 60, carte: 'grande', mods: {}, nade: 'frag', keys: {} };
 try { const q = JSON.parse(localStorage.getItem('rasp.settings') || '{}'); Object.assign(settings, 'quality' in q ? { auto: false } : null, q); } catch { /* stockage indisponible */ }
 if (settings.team !== 1) settings.team = 0;
 if (!settings.mods || typeof settings.mods !== 'object') settings.mods = {};
@@ -19,8 +19,9 @@ if (!settings.keys || typeof settings.keys !== 'object') settings.keys = {};
 if (![30, 60, 90, 120].includes(settings.prep)) settings.prep = 60;
 if (![10, 16, 24, 32].includes(settings.size)) settings.size = 10;
 
-/** Grand format : front élargi et deux secteurs de plus au-delà de 16 contre 16. */
-export const BIG = settings.size > 16;
+/** Grand format : front élargi, cinq secteurs. Toujours au-delà de 16 contre 16 ; au choix en Conquête ; l'attaque en petit effectif garde la carte compacte. */
+export const grande = () => settings.size > 16 || settings.mode !== 'assaut' && settings.carte !== 'compacte';
+export const BIG = grande();
 export const WORLD = BIG ? 384 : 256; // côté du terrain (m)
 export const HALF = WORLD / 2;
 export const PLAY_X = 119, PLAY_Z = BIG ? 156 : 92; // limites jouables

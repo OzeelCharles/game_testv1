@@ -195,3 +195,38 @@ Avant / après alternés, synchro verticale à 144 Hz, RTX 5060 Laptop. Chaque c
 Puce Intel intégrée, 10c10, 1920x1080 sans résolution dynamique : Basse, village 30 → 37 i/s, combat 34 → 42 ; Moyenne, combat 17 → 24. Avec la résolution dynamique, en Basse : combat 45 → 50 i/s (échelle 0,6 → 0,8), bombardement 41 → 52 (échelle 0,6). Les 60 i/s n'y sont pas atteints.
 
 `RASP_INTEL=1` ne choisit pas la puce Intel sur cette machine (le jeu demande la carte rapide) : il faut lancer Chrome avec `--use-adapter-luid=<haut>,<bas>`, valeur `AdapterLuid` lue dans `HKLM\SOFTWARE\Microsoft\DirectX`.
+
+# Sixième lot : plus dur, plus grand, plus modulable
+
+- **Vue** : champ de vision de l'arme élargi, place réglée arme par arme (`VUE`), crosses de la M4 et du FAL affinées à l'écran (`CROSSE`), recul visuel réduit en visée.
+- **Dégâts** : une balle dans la tête tue (plomb de chasse : sous 18 m ; le casque du joueur le protège encore en Recrue) ; torse x 1,3 (`TORSE`).
+- **Artillerie** : camion 155 mm 6,5 -> 14 s entre deux tirs, mise en batterie et vol de l'obus plus longs, barrage toutes les 65 à 110 s au lieu de 26 à 48, mortier 2,8 -> 5 s ; bots ralentis en proportion.
+- **Ouvrages** : dents de dragon, mur en T, casemate, poste d'observation, tranchée express. Les bots posent tout sauf le poste d'observation.
+- **Carte** : cinq secteurs en Conquête à tout effectif (réglage « Carte »). L'attaque / défense en petit effectif garde la carte compacte.
+- **Bots** : postes choisis près des murs, pause à l'abri après un découvert, et montée à l'étage des immeubles par l'escalier (`Bot.grimpe`, `etage`, `monte`).
+- **Soldats** : pièces d'équipement affichées selon la classe et le soldat, quatre teintes de treillis et de matériel (`tenue`), sans commande de dessin en plus.
+- **Épaves civiles** : berline et fourgon de plusieurs couleurs, rouillés, à la place de la voiture noire.
+
+Bots seuls, 10 contre 10, parties de 10 min : avant 3 parties, après 3 puis 4 parties. La carte a changé aussi, l'écart ne vient donc pas que des bots.
+
+| | Avant | Après |
+|---|---|---|
+| Temps à découvert | 8,2 à 9,5 % | 3,8 à 4,8 % |
+| À découvert au contact | 9,1 à 11,9 % | 5,5 à 6,4 % |
+| À l'étage | 0,8 à 1,5 % | 2,9 à 4,6 % |
+| Dans ou contre un bâtiment | 11 à 19 % | 20 à 29 % |
+
+Équilibre sur les 4 dernières parties, cinq secteurs cumulés : 10 580 relevés bleus, 11 320 rouges.
+
+Haute, 1920x1080, une mesure de 3 s par scène, carte graphique chaude (environ 950 MHz) :
+
+| Scène | 10c10, grande carte | 32c32 |
+|---|---|---|
+| Tranchée | 130 i/s | 141 i/s |
+| Village | 96 | 105 |
+| Combat | 96 | 122 |
+| Bombardement | 115 | 111 |
+| Lunette | 100 | 89 |
+| Char | 116 | 114 |
+
+Des images isolées de 20 à 60 ms restent (jusqu'à 6 % au-dessus de 16,7 ms à la lunette).

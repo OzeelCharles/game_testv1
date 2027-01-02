@@ -31,14 +31,15 @@ export const W = {
   rpg: { name: 'RPG-7', cls: 'Lance-roquettes', dmg: 430, rpm: 30, mag: 1, res: 3, vel: 92, spread: [0.25, 2.2], rec: [3.5, 1], ads: 0.42, zoom: 1.5, reload: 3.9, snd: 'rocket', rocket: true, move: 0.85, range: 150 },
 };
 /** Munitions : calibre, puis ce qu'elle fait vraiment en jeu (les chiffres sont calculés à partir de W, voir ammoInfo). */
+export const TORSE = 1.3; // multiplicateur d'une balle au torse
 export const AMMO = {
-  ak74: ['7,62 × 39 mm', 'Balle intermédiaire lourde : frappe fort à moyenne distance, recul marqué.'], m4: ['5,56 × 45 mm', "Balle légère et très rapide : trajectoire tendue, mais elle perd vite de sa force au-delà de 40 m."], fal: ['7,62 × 51 mm', 'Balle de combat puissante : trois touches suffisent, et elle porte loin.'],
+  ak74: ['7,62 × 39 mm', 'Balle intermédiaire lourde : frappe fort à moyenne distance, recul marqué.'], m4: ['5,56 × 45 mm', "Balle légère et très rapide : trajectoire tendue, mais elle perd vite de sa force au-delà de 40 m."], fal: ['7,62 × 51 mm', 'Balle de combat puissante : deux touches suffisent de près, et elle porte loin.'],
   smg: ['9 × 19 mm Parabellum', 'Balle de pistolet, lente : redoutable dans une tranchée, faible au-delà de 20 m.'], shotgun: ['Calibre 12, chevrotine', 'Neuf plombs par cartouche qui s’écartent : mortel à bout portant, presque inutile après 20 m. Ne traverse pas le bois. Se recharge cartouche par cartouche.'],
   rpk: ['7,62 × 39 mm', 'La balle de l’AKM dans un canon long : même force, plus de portée, chargeur de 60.'], pkm: ['7,62 × 54 mm R, en bande', 'Cartouche longue de mitrailleuse : cent coups sans recharger, pour clouer l’ennemi au sol.'],
   svd: ['7,62 × 54 mm R, précision', 'Balle de précision : deux touches au torse, une à la tête. Visez un peu plus haut au-delà de 100 m.'], mosin: ['7,62 × 54 mm R, précision', 'Tir au verrou : une seule balle au torse suffit à bonne portée.'],
   l85: ['5,56 × 45 mm', 'La balle légère du M4 dans un canon plus long logé dans la crosse : portée et précision meilleures, maniement plus lent.'], mp5: ['9 × 19 mm Parabellum', 'Balle de pistolet, arme très stable : la plus facile à tenir en rafale, faible au-delà de 20 m.'], benelli: ['Calibre 12, chevrotine', 'Mêmes plombs que le Remington, un peu moins groupés, mais le coup suivant part sans pomper.'],
-  vss: ['9 × 39 mm SP-5', 'Balle lourde subsonique, silencieux intégré : l’ennemi ne vous voit pas sur sa carte. Elle retombe vite : visez haut dès 60 m.'], m1911: ['.45 ACP', 'Grosse balle lente : trois touches de près, recul franc, sept coups.'],
-  p38: ['9 × 19 mm Parabellum', 'Balle de pistolet : trois touches de près. Huit coups seulement.'], glock: ['9 × 19 mm Parabellum', 'Balle de pistolet : quatre touches de près, mais dix-sept coups et une cadence rapide.'],
+  vss: ['9 × 39 mm SP-5', 'Balle lourde subsonique, silencieux intégré : l’ennemi ne vous voit pas sur sa carte. Elle retombe vite : visez haut dès 60 m.'], m1911: ['.45 ACP', 'Grosse balle lente : deux touches de près, recul franc, sept coups.'],
+  p38: ['9 × 19 mm Parabellum', 'Balle de pistolet : trois touches de près. Huit coups seulement.'], glock: ['9 × 19 mm Parabellum', 'Balle de pistolet : trois touches de près, mais dix-sept coups et une cadence rapide.'],
   rpg: ['PG-7, charge creuse', 'Roquette antichar : perce le flanc et l’arrière des blindés, bien moins leur face avant. Souffle mortel à 5 m. Elle retombe avec la distance.'],
 };
 /** Grenades, obus et gadgets. */
@@ -46,8 +47,10 @@ export const ENGINS = [...Object.values(NADES).map(n => ['Grenade : ' + n.name.t
 /** Fiche chiffrée : touches pour tuer au torse, portée à pleine puissance, chargeur et réserve. */
 export function ammoInfo(id, w = W[id]) {
   const [cal, txt] = AMMO[id], n = d => Math.ceil(100 / d); if (w.rocket) return { cal, txt, L: [['Coups', `${w.mag} + ${w.res} en réserve`], ['Recharge', `${w.reload.toFixed(1)} s`]] };
-  const d = w.dmg * (w.pellets || 1), full = Math.round(w.range * 0.76); return { cal, txt, L: [['Pour tuer (torse)', w.pellets ? '1 cartouche de près' : `${n(d)} balle${n(d) > 1 ? 's' : ''} de près, ${n(d * 0.42)} de très loin`], ['Pleine force', `jusqu'à ${full} m`], ['Chargeur', `${w.mag} + ${w.res} en réserve`], ['Recharge', `${w.reload.toFixed(1)} s`], ['Vitesse', `${Math.round(w.vel)} m/s`], ['Traverse', w.dmg > 24 && !w.pellets ? 'planches et barbelés (40 % de force en moins)' : 'rien'], ['Blindés', w.dmg > 30 && !w.pellets ? 'presque sans effet' : 'sans effet']] };
+  const d = w.dmg * (w.pellets || 1) * TORSE * 1.12, full = Math.round(w.range * 0.5); return { cal, txt, L: [['Pour tuer (torse)', w.pellets ? '1 cartouche de près' : `${n(d)} balle${n(d) > 1 ? 's' : ''} de près, ${n(d * 0.375)} de très loin`], ['À la tête', w.pellets ? 'mortel sous 18 m' : 'mortel'], ['Pleine force', `jusqu'à ${full} m`], ['Chargeur', `${w.mag} + ${w.res} en réserve`], ['Recharge', `${w.reload.toFixed(1)} s`], ['Vitesse', `${Math.round(w.vel)} m/s`], ['Traverse', w.dmg > 24 && !w.pellets ? 'planches et barbelés (40 % de force en moins)' : 'rien'], ['Blindés', w.dmg > 30 && !w.pellets ? 'presque sans effet' : 'sans effet']] };
 }
+/** Une balle dans la tête tue. Exceptions : le plomb de chasse au-delà de 18 m, et le casque du joueur en difficulté Recrue. */
+const mortelle = (b, s) => !(W[b.w]?.pellets && b.dist > 18) && !(s === G.player?.s && (G.diff ?? 1) === 0);
 export const CLASSES = {
   assaut: { name: 'Assaut', prim: ['ak74', 'm4', 'l85', 'fal'], g1: 'smoke', g2: 'med', desc: 'Fer de lance. Fumigènes et soins rapides.' },
   soutien: { name: 'Soutien', prim: ['rpk', 'pkm', 'shotgun', 'benelli'], g1: 'ammo', g2: 'med', g3: 'mortar', desc: 'Puissance de feu. Fortifie deux fois plus vite, ravitaille, porte un mortier.' },
@@ -222,7 +225,7 @@ export class Combat {
       if (L && !b.heard && b.s !== G.player?.s && !b.own) { const t = clamp(V().subVectors(L.p, b.p).dot(b.d), 0, mt), q = V().copy(b.p).addScaledVector(b.d, t); if (q.distanceToSquared(L.p) < 25) { b.heard = true; G.audio.at(b.vel > 500 ? 'crack' : 'whiz', q, 0.85, { delay: false, range: 40 }); if (Math.random() < 0.4) G.audio.at('whiz', q, 0.6, { delay: false, range: 40 }); } }
       if (b.dead) continue; const p = V().copy(b.p).addScaledVector(b.d, mt);
       if (b.boom && (hs || hv || (h && mt === h.t))) { if (hv) hv.v.damage(b.dmg * hv.mul, b.s, p, b.w, hv); this.explode(p, { ...b.boom, s: b.s, w: b.w, skipV: hv?.v }); continue; }
-      if (hs) { const f = b.range ? clamp(1.12 - Math.max(0, b.dist - b.range * 0.5) / (b.range * 2.2), 0.42, 1) : 1; hs.s.damage(b.dmg * hs.mul * f, b.s, b.w, b.d, hs.part === 'head'); G.fx.blood(p, b.d); G.audio.at('flesh', p, 0.6); continue; }
+      if (hs) { const f = b.range ? clamp(1.12 - Math.max(0, b.dist - b.range * 0.5) / (b.range * 2.2), 0.42, 1) : 1; hs.s.damage(hs.part === 'head' && mortelle(b, hs.s) ? 400 : b.dmg * hs.mul * f, b.s, b.w, b.d, hs.part === 'head'); G.fx.blood(p, b.d); G.audio.at('flesh', p, 0.6); continue; }
       if (hv) { G.fx.impact(p, hv.n, 'metal'); G.audio.at(Math.random() < 0.4 ? 'rico' : 'metal', p, 0.7); if (hv.v.D.balle) hv.v.damage(b.dmg * hv.v.D.balle, b.s, p, b.w); else if (b.dmg > 30) hv.v.damage(b.dmg * 0.012, b.s, p, b.w, hv); continue; }
       if (h && mt === h.t) { G.fx.impact(h.p, h.n, h.mat, h.box); G.audio.at(h.mat === 'metal' ? (Math.random() < 0.5 ? 'rico' : 'metal') : h.mat === 'wood' ? 'wood' : 'dirt', h.p, 0.5); if (h.box) { G.world.damageBox(h.box, b.dmg * (h.mat === 'wood' ? 0.42 : h.mat === 'bag' ? 0.16 : 0.26), h.p); if ((h.mat === 'wood' || h.box.wire) && !b.pen && b.dmg > 24) { b.pen = true; b.dmg *= 0.6; b.p.copy(h.p).addScaledVector(b.d, 0.4); B[w++] = b; } } else if (Math.random() < 0.06) G.audio.at('rico', h.p, 0.4); continue; }
       b.p.copy(p); B[w++] = b;
@@ -280,7 +283,7 @@ export class Combat {
   }
   /** Coup de mortier : départ, trajectoire courbe, sifflement, impact sur le toit ou le sol. */
   mortar(s, f, x, z, own) {
-    if (f.cool > 0 || f.shells <= 0) return 0; f.shells--; f.cool = 2.8; s.shotT = G.time; const d = hyp(x - f.x, z - f.z), T = 2.3 + d * 0.02, e = 0.8 + d * 0.022, a = rand(6.28), k = Math.sqrt(Math.random()) * e, tx = x + Math.cos(a) * k, tz = z + Math.sin(a) * k, dx = (x - f.x) / (d || 1), dz = (z - f.z) / (d || 1), m = V(f.x + dx * 0.4, f.y + 1.25, f.z + dz * 0.4), u = V(dx * 0.42, 0.9, dz * 0.42);
+    if (f.cool > 0 || f.shells <= 0) return 0; f.shells--; f.cool = 5; s.shotT = G.time; const d = hyp(x - f.x, z - f.z), T = 3 + d * 0.026, e = 0.8 + d * 0.022, a = rand(6.28), k = Math.sqrt(Math.random()) * e, tx = x + Math.cos(a) * k, tz = z + Math.sin(a) * k, dx = (x - f.x) / (d || 1), dz = (z - f.z) / (d || 1), m = V(f.x + dx * 0.4, f.y + 1.25, f.z + dz * 0.4), u = V(dx * 0.42, 0.9, dz * 0.42);
     G.fx.muzzle(m, u, 3); G.fx.splashDust(V(f.x, f.y + 0.2, f.z), 0.8, 6); G.audio.gun('cannon', m, 0.6, own, 1.7); if (own) G.shake?.(m, 0.3, 12); G.fx.add(m.x, m.y, m.z, { vx: u.x * 70, vy: u.y * 70, vz: u.z * 70, s0: 0.05, s1: 0.03, r: 9, g: 5, b: 2, life: 0.5, m: 4, e: 1, st: 0.03, fin: 0, drag: 0 });
     const top = () => G.world.raycast(V(tx, 70, tz), V(0, -1, 0), 90)?.p.y ?? G.terrain.height(tx, tz); this.after(T - 1.5, () => G.audio.at('whistle', V(tx, top(), tz), 1.2, { range: 120, delay: false, rate: 1.35, wet: 0.3 })); this.after(T, () => this.explode(V(tx, top() + 0.15, tz), { r: 7, dmg: 135, vis: 3.3, crater: 1.7, s, w: 'mortier', box: 260, veh: 0.3 })); return T;
   }

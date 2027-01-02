@@ -8,7 +8,7 @@ Double-cliquez sur `jouer.bat` (Node.js requis). Il ouvre le jeu dans Chrome ou 
 
 Maintenez E près d'un camarade à terre pour le relever. Vous pouvez aussi être relevé : attendez, ou appuyez sur Espace pour vous redéployer.
 
-Menu « Bataille » : effectifs (au-delà de 16 contre 16, la carte s'agrandit et passe à cinq secteurs), durée, renforts, météo, difficulté. Le camp se choisit sur l'écran de déploiement.
+Menu « Bataille » : effectifs, carte (grande à cinq secteurs, ou compacte à trois ; toujours grande au-delà de 16 contre 16), durée, renforts, météo, difficulté. Le camp se choisit sur l'écran de déploiement.
 
 Mode « Attaque / défense » (menu « Bataille ») : la Russie attaque depuis le bois, l'Ukraine et ses alliés défendent la ville. Trois secteurs à prendre dans l'ordre. L'attaque est intouchable pendant la préparation. La défense a 30 s à 2 min pour creuser et construire, puis doit tenir jusqu'à la fin du temps ou des renforts adverses.
 
@@ -28,6 +28,7 @@ Mode photo : touche P (caméra libre, pause/ralenti, enregistrement d'image).
 | `src/render.js` | Pipeline HDR, qualité, résolution dynamique |
 | `src/terrain.js` | Champ de hauteur creusable (0,5 m) |
 | `src/world.js` | Obstacles, tranchées, bâtiments, fortifications, végétation |
+| `src/ouvrages.js` | Gros ouvrages du génie et épaves civiles, modelés en code |
 | `src/carte.js` | Plan de la carte : ville, tranchées, no man's land, bois, secteurs |
 | `src/route.js` | Route en dalles de béton, destructible |
 | `src/bati.js` | Bâtiments, ruines, gravats |
@@ -53,7 +54,7 @@ Mode photo : touche P (caméra libre, pause/ralenti, enregistrement d'image).
 
 [Three.js](https://threejs.org) (MIT). BMP, végétation vivante, PKM, pistolet-mitrailleur, Glock, sons et effets sont générés par le code.
 
-Textures, ciel et modèles de décor : [Poly Haven](https://polyhaven.com) ([CC0](https://polyhaven.com/license)). Modèles allégés avec Blender : [covered_car](https://polyhaven.com/a/covered_car) (MP), [rock_09](https://polyhaven.com/a/rock_09) (Jenelle van Heerden), [cement_bag](https://polyhaven.com/a/cement_bag) (PierreB3D), [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01) (Rico Cilliers), [tree_stump_01](https://polyhaven.com/a/tree_stump_01) (Rob Tuytel), [wooden_military_crate](https://polyhaven.com/a/wooden_military_crate) (Prabhjinder Singh), [rusted_spade_01](https://polyhaven.com/a/rusted_spade_01) (Blemonade). Toile des sacs : [hessian_230](https://polyhaven.com/a/hessian_230) (colormass, Rico Cilliers).
+Textures, ciel et modèles de décor : [Poly Haven](https://polyhaven.com) ([CC0](https://polyhaven.com/license)). Modèles allégés avec Blender : [rock_09](https://polyhaven.com/a/rock_09) (Jenelle van Heerden), [cement_bag](https://polyhaven.com/a/cement_bag) (PierreB3D), [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01) (Rico Cilliers), [tree_stump_01](https://polyhaven.com/a/tree_stump_01) (Rob Tuytel), [wooden_military_crate](https://polyhaven.com/a/wooden_military_crate) (Prabhjinder Singh), [rusted_spade_01](https://polyhaven.com/a/rusted_spade_01) (Blemonade). Toile des sacs : [hessian_230](https://polyhaven.com/a/hessian_230) (colormass, Rico Cilliers).
 
 Images des textures et des modèles converties en AVIF ; auteurs et licences inchangés.
 

@@ -11,7 +11,7 @@ const GROUND = ['brown_mud_03', 'brown_mud_leaves_01', 'burned_ground_01', 'exca
 const SURF = ['old_planks_02', 'damaged_plaster', 'broken_brick_wall', 'cracked_concrete_wall', 'green_metal_rust', 'rusty_metal_02', 'roof_slates_02', 'bark_brown_02', 'hessian_230', 'rough_plaster_broken', 'stacked_brick_wall', 'clay_roof_tiles_02', 'corrugated_iron_02', 'concrete_block_wall', 'brown_mud_03'];
 /** Ces maçonneries n'apparaissent qu'en cassure : leur carte de matière n'est jamais lue. */
 const SANS_ARM = ['broken_brick_wall', 'concrete_block_wall'];
-const MODELS = ['bolt_action_rifle_7_62', 'service_pistol', 'ammo_box', 'old_military_crate', 'metal_jerrycan_green', 'old_tyre', 'concrete_road_barrier_02', 'Barrel_01', 'akm', 'm4', 'g3', 'svd', 'shotgun', 'rpg', 'l85', 'm1911', 'vss', 'benelli', 'covered_car', 'rock_09', 'cement_bag', 'dry_branches_medium_01', 'tree_stump_01', 'wooden_military_crate', 'rusted_spade_01'];
+const MODELS = ['bolt_action_rifle_7_62', 'service_pistol', 'ammo_box', 'old_military_crate', 'metal_jerrycan_green', 'old_tyre', 'concrete_road_barrier_02', 'Barrel_01', 'akm', 'm4', 'g3', 'svd', 'shotgun', 'rpg', 'l85', 'm1911', 'vss', 'benelli', 'rock_09', 'cement_bag', 'dry_branches_medium_01', 'tree_stump_01', 'wooden_military_crate', 'rusted_spade_01'];
 const GLB = ['t72', 'painted_wooden_table', 'painted_wooden_chair_01', 'painted_wooden_cabinet', 'barrel_stove', 'old_bed_frame', 'painted_wooden_shelves', 'mk2'];
 
 const TYPE = { diff: 'couleur', nor: 'relief', arm: 'matiere' };

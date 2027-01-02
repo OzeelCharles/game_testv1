@@ -7,6 +7,7 @@ import { Batch, fuse, caster, coarse } from './mesh.js';
 import { Bati } from './bati.js';
 import { Camp } from './base.js';
 import { Route } from './route.js';
+import { dentsGeo, tmurGeo, casemateGeo, posteGeo, FABRIQUE, PEINTURES } from './ouvrages.js';
 import { roadZ, FLAGS, LIGNES, BOYAUX, ABRIS, PITS, BOSQUETS, bois, nomans, ville } from './carte.js';
 export { roadZ };
 import { G, V, BIG, WORLD, HALF, PLAY_X, PLAY_Z, BASE_X, BASE_Z, inBase, clamp, lerp, rand, rng, fbm, vnoise, segDist, hyp, smooth, sat } from './core.js';
@@ -115,6 +116,11 @@ export const FORTS = {
   hesco: { name: 'Bastion', hp: 1400, cost: 3, time: 2.8, mat: 'bag', boxes: [[0, 0.74, 0, 0.78, 0.76, 0.63]], crush: 0 },
   mg: { name: 'Nid de mitrailleuse', hp: 450, cost: 4, time: 3.2, mat: 'bag', boxes: [[0, 0.44, 0.55, 1.05, 0.46, 0.32], [-0.95, 0.44, -0.25, 0.3, 0.46, 0.62], [0.95, 0.44, -0.25, 0.3, 0.46, 0.62]], crush: 1 },
   mortar: { name: 'Mortier', hp: 220, cost: 5, time: 2.6, mat: 'metal', boxes: [[0, 0.4, 0, 0.3, 0.42, 0.42]], crush: 1, see: true },
+  dents: { name: 'Dents de dragon', hp: 2600, cost: 3, time: 3, mat: 'concrete', boxes: [[-1.5, 0.45, 0, 0.44, 0.5, 0.44], [0, 0.45, 0, 0.44, 0.5, 0.44], [1.5, 0.45, 0, 0.44, 0.5, 0.44]], crush: 0, see: true, large: true },
+  tmur: { name: 'Mur en T', hp: 1800, cost: 3, time: 2.8, mat: 'concrete', boxes: [[0, 1.35, 0, 1.05, 1.4, 0.13]], crush: 0 },
+  casemate: { name: 'Casemate', hp: 3200, cost: 8, time: 7, mat: 'concrete', boxes: [[0, 0.58, 1.1, 1.55, 0.64, 0.25], [-1.15, 1.5, 1.1, 0.4, 0.31, 0.25], [1.15, 1.5, 1.1, 0.4, 0.31, 0.25], [-1.34, 0.9, 0, 0.21, 1, 0.95], [1.34, 0.9, 0, 0.21, 1, 0.95], [0, 2.06, 0.05, 1.75, 0.25, 1.47]], crush: 0, large: true },
+  poste: { name: "Poste d'observation", hp: 520, cost: 5, time: 4.5, mat: 'wood', boxes: [[0, 2.12, 0, 1.15, 0.13, 1.12], [-1, 1, -1, 0.1, 1, 0.1], [1, 1, -1, 0.1, 1, 0.1], [-1, 1, 1, 0.1, 1, 0.1], [1, 1, 1, 0.1, 1, 0.1], [0, 2.6, 1.02, 1.15, 0.36, 0.1], [-1.05, 2.5, 0.1, 0.09, 0.34, 0.9], [1.05, 2.5, 0.1, 0.09, 0.34, 0.9]], crush: 1, large: true },
+  tranchee: { name: 'Tranchée', hp: 1, cost: 2, time: 5, mat: 'dirt', boxes: [[0, 0.1, 0, 2.1, 0.1, 0.9]], terre: true, large: true },
   supply: { name: 'Caisse de ravitaillement', hp: 160, cost: 3, time: 1.6, mat: 'wood', boxes: [[0, 0.25, 0, 0.5, 0.25, 0.28]], crush: 1 },
 };
 export const FORT_KEYS = Object.keys(FORTS);
@@ -258,13 +264,14 @@ export class World {
     const lod = (f, dist = 24) => [f(BAG), { low: f(BAG_FAR), sg: f(BAG_SH), dist }], mgG = q => mergeGeometries([xf(bagWall(2.1, 5, 2, 21, null, q), 0, 0, 0.55), xf(bagWall(1.2, 5, 2, 22, null, q), -0.95, 0, -0.25, 0, 1.57, 0), xf(bagWall(1.2, 5, 2, 23, null, q), 0.95, 0, -0.25, 0, 1.57, 0)]), LB = (cap, f) => { const [g, o] = lod(f); return new Batch(S, g, bagM, cap, o); };
     const crate = fuse((() => { const m = A.models.old_military_crate.clone(); m.position.set(0.62, 0, 0); m.scale.setScalar(1.25); const g = new THREE.Group(); g.add(m); return g; })(), o => /_a$/.test(o.name))[0];
     const hes = new THREE.MeshStandardMaterial({ map: A.tex.hesco, normalMap: A.tex.burlapN, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.95, vertexColors: true, color: 0xd8ccb0 });
-    const crateLow = coarse(crate.geo), rond = surf('bark_brown_02', { color: 0xc4b6a4 });
+    const crateLow = coarse(crate.geo), rond = surf('bark_brown_02', { color: 0xc4b6a4 }), beton = surf('cracked_concrete_wall', { color: 0xb8b2a6 });
     this.bt = {
       plank: new Batch(S, bx, worldUV(surf('old_planks_02', { color: 0xb0a090 }), 0.55), BIG ? 7400 : 4600),
       concrete: new Batch(S, bx, worldUV(surf('cracked_concrete_wall'), 0.4, null, true), BIG ? 4200 : 2400), lining: new Batch(S, liningGeo(7), rond, BIG ? 2400 : 1500, { low: liningGeo(4), sg: liningGeo(3), dist: 16 }), rondin: new Batch(S, log(0.14, 1, 7, 0, 0, 0, 0, 0, 1.5708), rond, BIG ? 3000 : 1900), butte: new Batch(S, moundGeo(), surf('brown_mud_03', { color: 0xb8a48c }), 60), motte: new Batch(S, new THREE.DodecahedronGeometry(0.13, 0).scale(1.2, 0.75, 1), surf('brown_mud_03', { color: 0x8a7460 }), 260), lampe: new Batch(S, mergeGeometries([cyl(0.045, 0.05, 0.13, 8), cyl(0.06, 0.05, 0.03, 8, 0, 0.09, 0)]), new THREE.MeshStandardMaterial({ color: 0x201408, emissive: 0xffa040, emissiveIntensity: 5 }), 40, { shadow: false }),
       parapet: new Batch(S, parapetGeo(7), rond, BIG ? 420 : 260, { low: parapetGeo(4), sg: parapetGeo(3), dist: 20 }), mortar: new Batch(S, mortarGeo(), new THREE.MeshStandardMaterial({ color: 0x3c4232, metalness: 0.55, roughness: 0.55 }), 30), bags: LB(BIG ? 700 : 420, q => bagWall(2.1, 5, 2, 1, null, q)), bags2: LB(BIG ? 700 : 420, q => bagWall(2.1, 3, 2, 7, null, q)),
       slit: LB(90, q => bagWall(2.1, 11, 2, 3, (x, j) => j >= 7 && j <= 9 && Math.abs(x) < 0.5, q)), wire: new Batch(S, wireGeo(), new THREE.MeshStandardMaterial({ color: 0x55504a, metalness: 0.85, roughness: 0.55 }), BIG ? 280 : 160, { low: wireGeo(120, 20), sg: wireGeo(120, 0), dist: 20 }), hedgehog: new Batch(S, hedgehogGeo(), rust, 90), logs: new Batch(S, logWallGeo(), bark, 90), hesco: new Batch(S, hescoGeo(), hes, 90),
       mg: LB(30, mgG), supply: new Batch(S, crate.geo, crate.mat, 120, { low: crateLow, sg: crateLow, dist: 11 }),
+      dents: new Batch(S, dentsGeo(), beton, 90), tmur: new Batch(S, tmurGeo(), beton, 90), casemate: new Batch(S, casemateGeo(), beton, 40), poste: new Batch(S, posteGeo(), rond, 30),
       stump: new Batch(S, cyl(0.17, 0.24, 0.9, 7, 0, 0.35, 0), bark, BIG ? 420 : 280),
     };
     this.treeB = [[11, 0], [23, 0], [31, 0], [5, 1], [17, 1]].map(([s, b]) => new Batch(S, treeGeo(s, b), bark, BIG ? 260 : 170, { low: treeGeo(s, b, true), sg: treeGeo(s, b), dist: 34 })); this.bark = bark;
@@ -277,10 +284,15 @@ export class World {
 
   // ---------- Fortifications ----------
   addFort(type, x, z, yaw, o = {}) {
-    const D = FORTS[type]; if (this.sd && !G.nav && o.y === undefined && this.fit(x, z, yaw, ...emprise(D)).gap > 0.3) { // à la génération : sol trop accidenté, on glisse vers une place plus saine
+    const D = FORTS[type]; if (D.terre) { this.creuse(x, z, yaw); return { type, D, x, z, yaw }; } if (this.sd && !G.nav && o.y === undefined && this.fit(x, z, yaw, ...emprise(D)).gap > 0.3) { // à la génération : sol trop accidenté, on glisse vers une place plus saine
       let best = null, bg = 1e9; for (let k = 0; k < 40; k++) { const a = k * 2.4, r = 0.35 + k * 0.09, u = x + Math.cos(a) * r, v = z + Math.sin(a) * r, g = this.fit(u, v, yaw, ...emprise(D)).gap + r * 0.05; if (g < bg && this.sdAt(u, v) > Math.max(...emprise(D)) * 0.6 + 0.3 && !this.forts.some(q => hyp(q.x - u, q.z - v) < 1.9)) { bg = g; best = [u, v]; } } if (best) [x, z] = best; if (bg > 0.55) return null; }
     const p = o.y === undefined ? this.fit(x, z, yaw, ...emprise(D)) : o, f = { type, D, x, z, yaw, y: p.y, kx: p.kx || 0, kz: p.kz || 0, team: o.team ?? -1, hp: D.hp, alive: true, boxes: [], q: yawQ(yaw), prog: 1 };
     f.hurt = (b, dmg, p) => this.hurtFort(f, dmg, p); this.raise(f); this.forts.push(f); if (o.built) { f.prog = 0.05; this.scaleFort(f); G.fx.splashDust(V(x, f.y + 0.3, z), 0.6, 4); } return f;
+  }
+  /** Tranchée express : quatre mètres de fossé, la terre rejetée en parapet face à l'ennemi. Un char s'y enlise, un homme y disparaît. */
+  creuse(x, z, yaw) {
+    const T = G.terrain, c = Math.cos(yaw), s = Math.sin(yaw), at = (u, v) => [x + u * c + v * s, z - u * s + v * c]; for (let u = -1.8; u <= 1.81; u += 0.6) { const [a, b] = at(u, 0); if (T.soft(a, b)) T.dig(a, b, 1.05, -0.62); } for (let u = -1.8; u <= 1.81; u += 0.9) T.dig(...at(u, 1.55), 0.85, 0.24);
+    G.fx.splashDust(V(x, T.height(x, z) + 0.4, z), 1.6, 9, [0.24, 0.18, 0.13]); G.fx.debris('dirt', V(x, T.height(x, z) + 0.6, z), 9, 3.5, 0.12); G.audio.at('thud', V(x, T.height(x, z), z), 0.8, { range: 45 });
   }
   /** Place d'un ouvrage : il reste droit, sa base épouse la pente. */
   fortM(f, k = 1) { return pente(f.x, f.y, f.z, f.yaw, 1, k, 1, f.kx, f.kz); }
@@ -309,13 +321,13 @@ export class World {
     this.sit(f); f.team = team; f.prog = 0.05; this.raise(f); this.forts.push(f); this.scaleFort(f); return true;
   }
   sit(f) { const p = this.fit(f.x, f.z, f.yaw, ...emprise(f.D)); f.y = p.y; f.kx = p.kx; f.kz = p.kz; return f; }
-  ghostMesh(type) { const geo = type === 'supply' ? (this.supG ||= box(1, 0.5, 0.56, 0, 0.25, 0)) : this.bt[type].m.geometry; return new THREE.Mesh(geo, this.ghostMat); }
+  ghostMesh(type) { const geo = type === 'tranchee' ? (this.trG ||= box(4.2, 0.12, 1.8, 0, 0.1, 0)) : type === 'supply' ? (this.supG ||= box(1, 0.5, 0.56, 0, 0.25, 0)) : this.bt[type].m.geometry; return new THREE.Mesh(geo, this.ghostMat); }
   showGhosts(p) { for (const f of this.ghosts) { const n = p && hyp(f.x - p.x, f.z - p.z) < 26; if (n && !f.ghost) { f.ghost = this.ghostMesh(f.type); f.ghost.matrixAutoUpdate = false; f.ghost.matrix.copy(this.fortM(this.sit(f))); this.scene.add(f.ghost); } else if (!n && f.ghost) { this.scene.remove(f.ghost); f.ghost = null; } } }
   /** Emplacement libre pour un ouvrage ? */
   canPlace(type, x, z, yaw) {
-    if (Math.abs(x) > PLAY_X || Math.abs(z) > PLAY_Z) return false; const [, , , hx, , hz] = FORTS[type].boxes[0], T = G.terrain, y = T.height(x, z), c = Math.cos(yaw), s = Math.sin(yaw); let ok = true;
-    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const h = T.height(x + a * hx * c + b * hz * s, z - a * hx * s + b * hz * c); if (Math.abs(h - y) > 1.05) return false; }
-    this.near(x, z, hx, b => { if (!ok || b.y - b.hy > y + 1.6 || b.y + b.hy < y - 0.2) return; const dx = x - b.x, dz = z - b.z; if (Math.abs(dx * b.c - dz * b.s) < b.hx + 0.25 && Math.abs(dx * b.s + dz * b.c) < b.hz + 0.25) ok = false; });
+    if (Math.abs(x) > PLAY_X || Math.abs(z) > PLAY_Z) return false; const D = FORTS[type], [hx, hz] = D.large ? emprise(D) : [D.boxes[0][3], D.boxes[0][5]], T = G.terrain, y = T.height(x, z), c = Math.cos(yaw), s = Math.sin(yaw); let ok = true;
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const h = T.height(x + a * hx * c + b * hz * s, z - a * hx * s + b * hz * c); if (Math.abs(h - y) > (D.large ? 0.8 : 1.05)) return false; if (D.terre && (!T.soft(x + a * hx * c, z - a * hx * s) || Math.abs(z - roadZ(x)) < 5)) return false; }
+    if (D.large && inBase(0, x, z) | inBase(1, x, z)) return false; this.near(x, z, Math.max(hx, hz), b => { if (!ok || b.y - b.hy > y + 1.6 || b.y + b.hy < y - 0.2) return; for (let u = D.large ? -hx : 0; u <= (D.large ? hx : 0) + 0.01; u += Math.max(0.5, hx / 2)) for (const v of D.large ? [-hz * 0.8, hz * 0.8] : [0]) { const dx = x + u * c + v * s - b.x, dz = z - u * s + v * c - b.z; if (Math.abs(dx * b.c - dz * b.s) < b.hx + 0.25 && Math.abs(dx * b.s + dz * b.c) < b.hz + 0.25) ok = false; } });
     if (ok) for (const v of G.vehicles) if (v.alive && hyp(v.pos.x - x, v.pos.z - z) < 4) return false; return ok;
   }
 
@@ -427,8 +439,8 @@ export class World {
 
   scatter(r) {
     const T = G.terrain, kits = {}, put = this.put = (n, x, z, s, rx = 0, yo = 0, H = null, tint = n.startsWith('painted') ? new THREE.Color(0.42, 0.36, 0.3) : undefined, yw) => {
-      const kit = (kits[n] ||= fuse(A.models[n]).map(({ geo, mat }) => { const low = coarse(geo); return new Batch(this.scene, geo, mat, BIG ? 260 : 150, { low, sg: low, dist: n === 'covered_car' ? 22 : n === 'rock_09' ? 30 : 11 }); })), ang = yw ?? r() * 6.28, e = new THREE.Euler(rx, ang, rx ? 0 : (r() - 0.5) * 0.06), q0 = new THREE.Quaternion().setFromEuler(e), q = q0.clone(), bb = (kit.bb ||= kit.reduce((a, b) => { const g = b.m.geometry; g.computeBoundingBox(); const { min, max } = g.boundingBox; return [Math.max(a[0], -min.x, max.x), Math.max(a[1], -min.z, max.z)]; }, [0.1, 0.1])), sol = () => { const f = this.fit(x, z, ang, bb[0] * s * 0.85, bb[1] * s * 0.85); if (rx) { q.copy(q0); return Math.min(T.height(x, z), f.m); } const c = Math.cos(ang), n = Math.sin(ang); q.setFromUnitVectors(UP, V(-f.kx * c - f.kz * n, 1, f.kx * n - f.kz * c).normalize()).multiply(q0); return f.y + 0.02; }, y = sol(), p = { x, z, yo, y: y + yo }, sc = V(s, s, s), col = tint === undefined ? 1 : new THREE.Color(tint);
-      p.move = y2 => { p.y = (y2 ?? sol()) + yo; if (p.box) p.box.y = p.y + H[1]; kit.forEach((b, k) => b.set(p.i[k], V(x, p.y, z), q, sc)); }; const place = () => { p.on = true; p.i = kit.map(b => b.add(V(x, p.y, z), q, sc, col)); }; place(); p.y0 = y;
+      const kit = (kits[n] ||= (FABRIQUE[n]?.() || fuse(A.models[n])).map(({ geo, mat, neutre }) => { const low = coarse(geo); const b = new Batch(this.scene, geo, mat, FABRIQUE[n] ? 24 : BIG ? 260 : 150, { low, sg: low, dist: FABRIQUE[n] ? 34 : n === 'rock_09' ? 30 : 11 }); b.neutre = neutre; return b; })), ang = yw ?? r() * 6.28, e = new THREE.Euler(rx, ang, rx ? 0 : (r() - 0.5) * 0.06), q0 = new THREE.Quaternion().setFromEuler(e), q = q0.clone(), bb = (kit.bb ||= kit.reduce((a, b) => { const g = b.m.geometry; g.computeBoundingBox(); const { min, max } = g.boundingBox; return [Math.max(a[0], -min.x, max.x), Math.max(a[1], -min.z, max.z)]; }, [0.1, 0.1])), sol = () => { const f = this.fit(x, z, ang, bb[0] * s * 0.85, bb[1] * s * 0.85); if (rx) { q.copy(q0); return Math.min(T.height(x, z), f.m); } const c = Math.cos(ang), n = Math.sin(ang); q.setFromUnitVectors(UP, V(-f.kx * c - f.kz * n, 1, f.kx * n - f.kz * c).normalize()).multiply(q0); return f.y + 0.02; }, y = sol(), p = { x, z, yo, y: y + yo }, sc = V(s, s, s), col = tint === undefined ? 1 : new THREE.Color(tint);
+      p.move = y2 => { p.y = (y2 ?? sol()) + yo; if (p.box) p.box.y = p.y + H[1]; kit.forEach((b, k) => b.set(p.i[k], V(x, p.y, z), q, sc)); }; const place = () => { p.on = true; p.i = kit.map(b => b.add(V(x, p.y, z), q, sc, b.neutre ? 1 : col)); }; place(); p.y0 = y;
       if (H) { const O = { hurt: (b, d) => { b.hp -= d; if (b.hp <= 0 && b.alive) { this.delBox(b); p.on = false; kit.forEach((k, j) => k.remove(p.i[j])); G.fx.debris(b.mat, V(x, p.y + 0.5, z), 10, 4, 0.18); if (b.mat === 'wood') G.fx.planches(V(x, p.y + 0.45, z), 3, 0.7); if (n === 'Barrel_01') { G.combat.explode(V(x, y + 0.5, z), { r: 4.5, dmg: 90, vis: 2.6, crater: 1.3 }); } } } }; p.box = this.addBox({ x, y: p.y + H[1], z, hx: H[0], hy: H[1], hz: H[2], yaw: e.y, hp: H[3], mat: H[4], owner: O, crush: 1, see: !!H[5] }); p.casse = () => p.on && O.hurt(p.box, 1e9); }
       p.renew = () => { p.y = y + yo; if (p.box) this.revive(p.box); p.y = sol() + yo; if (p.on) p.move(); else place(); }; this.props2.push(p); return p;
     };
@@ -451,7 +463,7 @@ export class World {
     const free = (x, z, R) => { if (Math.abs(z - roadZ(x)) < R + 3.6 || inBase(0, x, z, 6) || inBase(1, x, z, 6)) return false; for (const b of this.buildings) if (hyp(b.cx - x, b.cz - z) < b.R + R) return false; if (this.inPit(x, z, 1.5)) return false; for (const t of this.trenches) for (let i = 0; i + 1 < t.p.length; i++) if (segDist(x, z, ...t.p[i], ...t.p[i + 1]).d < R + 2.2) return false; let ok = true; this.near(x, z, R + 0.6, b => { if (hyp(b.x - x, b.z - z) < R + Math.max(b.hx, b.hz)) ok = false; }); return ok; };
     const seme = (n, x0, x1, R, f, z0 = 4 - PLAY_Z, z1 = PLAY_Z - 4) => { for (let i = 0, k = 0; i < n && k < n * 16; k++) { const x = r.range(x0, x1), z = r.range(z0, z1); if (free(x, z, R)) { i++; f(x, z); } } }, g = BIG ? 1.6 : 1;
     // Carcasses : en ville le long des trottoirs, une poignée devant les lignes
-    const auto = (x, z, a) => put('covered_car', x, z, 1.12, 0, -0.12, [0.98, 0.72, 2.3, 520, 'metal'], 0x9a8f80, a); for (const [x, z, a] of [[-57, roadZ(-57) - 5.2, 1.5], [-70.5, roadZ(-70) + 5.3, 1.66], [-45, 32, 0.1], [-69, 41, 0.1], [-55.5, -44, 1.4], [-28, 9.6, 0.5], [24, -9.6, 2], [18, 31, 0.9]]) auto(x, z, a);
+    let na = 0; const auto = (x, z, a) => { const k = na++, v = k % 4 === 2; put(v ? 'fourgon' : 'berline', x, z, 1.06, 0, -0.1, v ? [0.98, 1.05, 2.2, 700, 'metal'] : [0.86, 0.62, 2.15, 520, 'metal'], PEINTURES[(k * 3 + 1) % PEINTURES.length], a); }; for (const [x, z, a] of [[-57, roadZ(-57) - 5.2, 1.5], [-70.5, roadZ(-70) + 5.3, 1.66], [-45, 32, 0.1], [-69, 41, 0.1], [-55.5, -44, 1.4], [-28, 9.6, 0.5], [24, -9.6, 2], [18, 31, 0.9], [-66, -26.5, 1.5], [-51.5, 60, 0.3], ...(BIG ? [[-14, 103, 0.6], [8, -101, 2.2], [16, 112, 1.2], [-18, -116, 0.2], [-61, 96, 1.5], [-61, -96, 1.7]] : [])]) auto(x, z, a);
     for (const [x, z] of [[-40, 19], [-13, -44.5], [-93, -15], [93, 15], [53, -12.6], [62, 30.6]]) put('wooden_military_crate', x, z, 1.1, 0, 0, [0.68, 0.25, 0.3, 120, 'wood']);
     for (const [x, z] of [[-55.5, -11.8], [-42.5, 12], [-69.5, 15]]) for (let i = 0; i < 6; i++) put('cement_bag', x + ((i % 3) - 1) * 0.5, z + (i > 2 ? 0.12 : 0), 1.15, 0, i > 2 ? 0.19 : 0);
     const roc = (x, z) => put('rock_09', x, z, 16 + r() * 7, 0, -0.1, [0.65, 0.42, 1.0, 1500, 'concrete'], 0xb0a698); seme(15 * g, 8, 34, 1.6, roc); seme(14 * g, 34, 84, 1.6, roc);

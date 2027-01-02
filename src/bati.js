@@ -133,7 +133,7 @@ export const Bati = {
   },
   house(r, cx, cz, w, d, fl, yaw, keep, o = {}) {
     const B = this.newB(cx, cz, w, d, yaw, o.st, o.col ?? (r() * COLS.length) | 0, r), rows = o.barn ? 3 : fl * 4, sd = r() * 100, add = (kind, x, y, z, hx, hy, hz, ry, x2 = {}) => { const q = { kind, lx: x, ly: y, lz: z, hx, hy, hz, ry, U: [], ...x2 }; B.pieces.push(q); return q; };
-    const doorSide = o.tower ? 5 : o.barn ? 0 : (r() * 4) | 0, roof = (o.barn || keep > 0.7) && !o.tower && !o.flat, paint = [0x8a9a96, 0xb0a890, 0x7d8f7a, 0xa0826a, 0x8c96a4][(r() * 5) | 0], ridge = w / 2 * SL; B.flat = !!o.flat; B.toit = roof; B.dalle = !o.low; B.parquet = !o.flat && !o.church && !o.barn && !o.tower; B.soc = 1;
+    const doorSide = o.tower ? 5 : o.barn ? 0 : (r() * 4) | 0, roof = (o.barn || keep > 0.7) && !o.tower && !o.flat, paint = [0x8a9a96, 0xb0a890, 0x7d8f7a, 0xa0826a, 0x8c96a4][(r() * 5) | 0], ridge = w / 2 * SL; B.flat = !!o.flat; B.toit = roof; B.dalle = !o.low; B.parquet = !o.flat && !o.church && !o.barn && !o.tower; B.soc = 1; B.etages = !o.church && !o.tower && !o.barn && !o.shed ? fl : 1;
     const walls = [[0, w + TH, d / 2, 0], [1, w + TH, d / 2, Math.PI], [2, d - TH, w / 2, Math.PI / 2], [3, d - TH, w / 2, -Math.PI / 2]];
     for (const [side, len, off, ry] of walls) {
       const open = [], isDoor = side === doorSide || side === (doorSide ^ 1) || o.tower && side < 2;
